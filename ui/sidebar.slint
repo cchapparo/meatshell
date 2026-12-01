@@ -305,9 +305,6 @@ component NetGraph inherits VerticalLayout {
         height: 14px;
         Text { text: root.history.unit; color: Theme.text-muted; font-size: Theme.fs-xs; }
         Rectangle { horizontal-stretch: 1; }
-        Text { text: root.history.span; color: Theme.text-muted; font-size: Theme.fs-xs; }
-        Rectangle { horizontal-stretch: 1; }
-        Text { text: root.inspect ? root.points[root.hover-index].sampled-at : @tr("Current sample"); color: Theme.text-muted; font-size: Theme.fs-xs; }
     }
 }
 

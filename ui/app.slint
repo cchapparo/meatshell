@@ -33,7 +33,8 @@ import { EditorWindow } from "editor_window.slint";
 import { EditorPane, EditorFindResult, EditorDoc } from "editor_pane.slint";
 import { InterfacePanel, OutputRuleItem, WslProfileInfo, CustomAgentInfo, UpdateMirrorRow, ColorThemeItem } from "interface_panel.slint";
 // Re-export so `slint::include_modules!` generates the detached Rust window types.
-export { ProcWindow, SystemInfoWindow, EditorWindow }
+import { QuickConnectWindow } from "quick_connect_window.slint";
+export { ProcWindow, SystemInfoWindow, EditorWindow, QuickConnectWindow }
 import { ComboBox, SpinBox, LineEdit, Button, ScrollView, CheckBox, Palette } from "std-widgets.slint";
 import { CommandPopup, CommandPopupRow } from "command_popup.slint";
 export { CommandPopupRow }
@@ -900,7 +901,8 @@ export component AppWindow inherits Window {
     callback set-collapse-sidebar-default(bool);   // apply + persist
     // Render the welcome/session list as a left sidebar instead of a tab (v0.5).
     in-out property <bool> welcome-as-sidebar: false;
-    callback set-welcome-as-sidebar(bool);         // apply + persist
+    callback open-quick-connect();
+    callback refresh-quick-connect();
     in-out property <bool> update-check-enabled: true;   // startup new-version check (#184)
     callback set-update-check-enabled(bool);       // apply + persist
     in-out property <bool> mcp-enabled: true;
@@ -1386,7 +1388,7 @@ export component AppWindow inherits Window {
         // delivers keys nowhere, stranding the zen escape shortcut (and every
         // window-level shortcut). Re-anchor on the shortcut scope whenever the
         // welcome tab is active and no terminal remains.
-        if (root.active-tab-id == "welcome" && root.terminals.length == 0) {
+        if ((root.active-tab-id == "" || root.active-tab-id == "welcome") && root.terminals.length == 0) {
             shortcut-scope.focus();
         }
         // Terminal fullscreen only makes sense on a terminal tab (#495).
@@ -1551,7 +1553,7 @@ export component AppWindow inherits Window {
         // from `init` (#323); any real widget that takes focus later (welcome
         // page, terminal IME anchor) simply overrides this.
         property <bool> zen-focus-pending: false;
-        init => { shortcut-scope.zen-focus-pending = root.zen-mode && root.terminals.length == 0; }
+        init => { shortcut-scope.zen-focus-pending = root.terminals.length == 0; }
         Timer {
             interval: 0ms;
             running: shortcut-scope.zen-focus-pending;
@@ -2156,7 +2158,6 @@ export component AppWindow inherits Window {
                         // Reserve room for the top-right toolbar icons that sit over
                         // this row so tabs don't slide underneath them (#122).
                         reserve-right: pane.reserve-right;
-                        show-new-tab: !root.welcome-as-sidebar;
                         launch-shells: root.launch-shells;
                         launch-agents: root.agents;
                         can-merge-pane: root.panes.length > 1;
@@ -2219,59 +2220,13 @@ export component AppWindow inherits Window {
                     vertical-stretch: 1;
                     background: Theme.bg-root;
 
-                    // Empty pane outside welcome-sidebar mode: keep a small hint for
-                    // rare empty panes, but do not cover the wallpaper when the
-                    // session list is already visible as a sidebar.
-                    if pane.tabs.length == 0 && !root.welcome-as-sidebar : Rectangle {
-                        width: parent.width;
-                        height: parent.height;
-                        Text {
-                            text: root.lang-en
-                                ? "Pick a session on the left to begin"
-                                : "从左侧选择一个会话开始";
-                            color: Theme.text-muted;
-                            font-size: Theme.fs-sm;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                    }
-
-                    // Welcome tab — fill the content area explicitly (some renderers
-                    // don't auto-fill, which spread the header/card apart) (#dock).
-                    if pane.active-id == "welcome" : Welcome {
-                        width: parent.width;
-                        height: parent.height;
-                        sessions: root.sessions;
-                        import-hint: root.ssh-import-hint;
-                        search-query <=> root.host-search-query;
-                        sessions-revision: root.sessions-revision;
-                        search-changed(query) => { root.host-search-changed(query); }
-                        new-session => { root.new-session-clicked(); }
-                        import-ssh-config => { root.import-ssh-config(); }
-                        connect-session(id) => { root.connect-session(id); }
-                        edit-session(id) => { root.edit-session(id); }
-                        duplicate-session(id) => { root.duplicate-session(id); }
-                        move-session(id, group) => { root.move-session(id, group); }
-                        reorder-session(id, dir) => { return root.reorder-session(id, dir); }
-                        reorder-end => { root.reorder-session-end(); }
-                        toggle-group(group) => { root.toggle-group(group); }
-                        new-group => {
-                            root.group-dialog-orig = "";
-                            root.group-dialog-name = "";
-                            root.group-dialog-error = "";
-                            root.group-dialog-open = true;
-                        }
-                        edit-group(name) => {
-                            root.group-dialog-orig = name;
-                            root.group-dialog-name = name;
-                            root.group-dialog-error = "";
-                            root.group-dialog-open = true;
-                        }
-                        delete-group(name) => { root.delete-group(name); }
-                        remove-session(id) => { root.remove-session(id); }
-                        cycle-tab(reverse) => { root.cycle-tab(reverse); }
-                        match-shortcut(t, c, m, a, s, alt-screen) => {
-                            return root.match-shortcut(t, c, m, a, s, alt-screen);
+                    if pane.tabs.length == 0 : Rectangle {
+                        Button {
+                            width: self.preferred-width; height: self.preferred-height;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            text: @tr("Quick connect");
+                            clicked => { root.pane-new-tab(pane.id); }
                         }
                     }
 
@@ -5451,7 +5406,6 @@ export component AppWindow inherits Window {
                     ssh-keepalive-interval <=> root.ssh-keepalive-interval;
                     ssh-keepalive-max <=> root.ssh-keepalive-max;
                     zen-mode <=> root.zen-mode;
-                    welcome-as-sidebar <=> root.welcome-as-sidebar;
                     quick-commands-as-sidebar <=> root.quick-commands-as-sidebar;
                     update-check-enabled <=> root.update-check-enabled;
                     update-version: root.update-version;
@@ -5545,7 +5499,6 @@ export component AppWindow inherits Window {
                     save-global-socks5(enabled, host, port, required) => { root.save-global-socks5(enabled, host, port, required); }
                     set-ssh-keepalive(on, interval, max) => { root.set-ssh-keepalive(on, interval, max); }
                     set-zen-mode(v) => { root.set-zen-mode(v); }
-                    set-welcome-as-sidebar(v) => { root.set-welcome-as-sidebar(v); }
                     set-quick-commands-as-sidebar(v) => {
                         root.quick-commands-as-sidebar = v;
                         if (!v) {

@@ -676,3 +676,164 @@ fn quick_command_editor_drag_resizes_the_field() {
     .join()
     .unwrap();
 }
+
+#[test]
+fn quick_connect_select_search_activate_and_restore() {
+    std::thread::spawn(|| {
+        let (main, _, windows) = host();
+        let popup = QuickConnectWindow::new().unwrap();
+        let sessions = Rc::new(VecModel::from(vec![
+            SessionInfo {
+                group_header: "east".into(),
+                group: "east".into(),
+                id: "a".into(),
+                name: "First".into(),
+                host: "one.example".into(),
+                ..Default::default()
+            },
+            SessionInfo {
+                group_header: "west".into(),
+                group: "west".into(),
+                id: "b".into(),
+                name: "Second".into(),
+                host: "two.example".into(),
+                ..Default::default()
+            },
+        ]));
+        let path =
+            std::env::temp_dir().join(format!("quick-connect-{}.json", uuid::Uuid::new_v4()));
+        let store = Rc::new(RefCell::new(crate::config::fixture_store(
+            path.clone(),
+            vec![],
+        )));
+        quick_connect::wire(&main, &popup, store.clone(), sessions);
+        let connected = Rc::new(RefCell::new(Vec::new()));
+        let received = connected.clone();
+        main.on_connect_session(move |id| received.borrow_mut().push(id.to_string()));
+        main.invoke_open_quick_connect();
+        let surface = windows.borrow().last().unwrap().clone();
+        surface.set_size(slint::PhysicalSize::new(1000, 850));
+        settle(&surface);
+        assert!(popup.window().is_visible());
+        popup.set_group("east".into());
+        popup.invoke_refresh();
+        assert_eq!(popup.get_rows().row_count(), 1);
+        for c in ["t", "w", "o"] {
+            key(&surface, c);
+        }
+        assert_eq!(popup.get_query(), "two");
+        assert_eq!(popup.get_rows().row_data(0).unwrap().id, "b");
+        assert!(connected.borrow().is_empty());
+        key(&surface, Key::Return);
+        assert_eq!(&*connected.borrow(), &["b"]);
+        assert!(!popup.window().is_visible());
+
+        main.invoke_open_quick_connect();
+        assert_eq!(popup.get_group(), "west");
+        assert!(popup.get_query().is_empty());
+        popup.set_group("".into());
+        popup.invoke_refresh();
+        main.invoke_open_quick_connect();
+        key(&surface, Key::UpArrow);
+        key(&surface, Key::DownArrow);
+        assert_eq!(popup.get_selected(), 1);
+        key(&surface, Key::Escape);
+        main.invoke_open_quick_connect();
+        assert_eq!(popup.get_selected(), 1);
+        settle(&surface);
+        let click = |x, y| {
+            let position = slint::LogicalPosition::new(x, y);
+            surface.dispatch_event(WindowEvent::PointerPressed {
+                position,
+                button: PointerEventButton::Left,
+            });
+            surface.dispatch_event(WindowEvent::PointerReleased {
+                position,
+                button: PointerEventButton::Left,
+            });
+        };
+        click(230., 93.);
+        assert_eq!(
+            popup.get_selected(),
+            0,
+            "single click selects the first row"
+        );
+        assert_eq!(connected.borrow().len(), 1);
+        click(230., 93.);
+        assert_eq!(&*connected.borrow(), &["b", "a"]);
+        assert!(!popup.window().is_visible());
+        let saved: crate::config::ConfigFile =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(saved.quick_connect.session, "a");
+        assert_eq!(saved.quick_connect.size, Some((1000., 850.)));
+        assert!(saved.quick_connect.position.is_some());
+        std::fs::remove_file(path).unwrap();
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
+fn copied_ip_feedback_expires_after_the_latest_click() {
+    std::thread::spawn(|| {
+        let (ui, window, _) = host();
+        ui.set_custom_titlebar(false);
+        ui.set_conn_host("192.0.2.18".into());
+        ui.set_conn_state(1);
+        ui.set_dock_panels(ModelRc::new(VecModel::from(vec![
+            crate::ui::PanelGeomInfo {
+                kind: "sidebar".into(),
+                edge: "left".into(),
+                x: 0.,
+                y: 0.,
+                w: 272.,
+                h: 850.,
+            },
+        ])));
+        let copies = Rc::new(Cell::new(0));
+        let received = copies.clone();
+        ui.on_copy_text(move |host| {
+            assert_eq!(host, "192.0.2.18");
+            received.set(received.get() + 1);
+        });
+        let position = slint::LogicalPosition::new(237., 50.);
+        let click = || {
+            window.dispatch_event(WindowEvent::PointerPressed {
+                position,
+                button: PointerEventButton::Left,
+            });
+            window.dispatch_event(WindowEvent::PointerReleased {
+                position,
+                button: PointerEventButton::Left,
+            });
+        };
+        let label = || {
+            settle(&window);
+            let mut pixels = vec![slint::Rgb8Pixel::default(); 1000 * 850];
+            window.request_redraw();
+            window.draw_if_needed(|r| {
+                r.render(&mut pixels, 1000);
+            });
+            pixels
+                .chunks_exact(1000)
+                .take(69)
+                .skip(30)
+                .flat_map(|row| row[170..258].iter().copied())
+                .collect::<Vec<_>>()
+        };
+        let original = label();
+        click();
+        assert_eq!(copies.get(), 1);
+        let copied = label();
+        assert_ne!(original, copied);
+        std::thread::sleep(std::time::Duration::from_millis(850));
+        click();
+        assert_eq!(copies.get(), 2);
+        std::thread::sleep(std::time::Duration::from_millis(850));
+        assert_eq!(label(), copied);
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        assert_eq!(label(), original);
+    })
+    .join()
+    .unwrap();
+}

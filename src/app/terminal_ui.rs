@@ -393,6 +393,7 @@ pub(super) fn theme_pref_is_dark(store: &ConfigStore) -> bool {
 /// Update the interface and resolve each terminal's independent preference.
 pub(super) fn apply_dark_mode(window: &AppWindow, bufs: &TermBuffers, dark: bool) {
     window.set_dark_mode(dark);
+    window.invoke_refresh_quick_connect();
     refresh_terminal_colors(window, bufs);
 }
 

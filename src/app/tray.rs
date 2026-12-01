@@ -106,6 +106,9 @@ fn quit(core: &Rc<AppCore>) {
 pub(super) fn hide_window(core: &Rc<AppCore>, window_id: u64, window: &AppWindow) {
     let state = core.window_states.borrow().get(&window_id).cloned();
     if let Some(state) = state {
+        if state.picker.window().is_visible() {
+            state.picker.invoke_close_window();
+        }
         let _ = state.proc_win.hide();
         let _ = state.sys_win.hide();
         let _ = state.editor_win.hide();

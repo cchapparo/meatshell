@@ -383,7 +383,6 @@ pub(super) fn wire_layout_prefs(ctx: &WinCtx) {
         let collapse_sidebar = s.collapse_sidebar_default();
         let collapse_sftp = s.collapse_sftp_default();
         let sidebar_dock = s.sidebar_dock();
-        let welcome_as_sidebar = s.welcome_as_sidebar();
         let quick_commands_as_sidebar = s.quick_commands_as_sidebar();
         let quick_panel_open = quick_commands_as_sidebar
             && s.quick_panel_open()
@@ -392,20 +391,10 @@ pub(super) fn wire_layout_prefs(ctx: &WinCtx) {
         let quick_panel_dock = s.quick_panel_dock();
         let welcome_sidebar_dock = s.welcome_sidebar_dock();
         let mut sidebar_collapsed = s.sidebar_collapsed().unwrap_or(collapse_sidebar);
-        let mut welcome_collapsed = s.welcome_collapsed().unwrap_or(false);
-        if welcome_as_sidebar
-            && sidebar_dock == welcome_sidebar_dock
-            && !sidebar_collapsed
-            && !welcome_collapsed
-        {
-            sidebar_collapsed = true;
-        }
+        let welcome_collapsed = s.welcome_collapsed().unwrap_or(false);
         if quick_panel_open && !quick_panel_collapsed {
             if sidebar_dock == quick_panel_dock {
                 sidebar_collapsed = true;
-            }
-            if welcome_as_sidebar && welcome_sidebar_dock == quick_panel_dock {
-                welcome_collapsed = true;
             }
         }
         window.set_collapse_sidebar_default(collapse_sidebar);
@@ -432,7 +421,7 @@ pub(super) fn wire_layout_prefs(ctx: &WinCtx) {
         window.set_quick_panel_width(s.quick_panel_width());
         window.set_quick_panel_height(s.quick_panel_height());
         window.set_quick_panel_dock(quick_panel_dock.into());
-        window.set_welcome_as_sidebar(welcome_as_sidebar);
+        window.set_welcome_as_sidebar(false);
         window.set_welcome_sidebar_width(s.welcome_sidebar_width());
         window.set_welcome_sidebar_dock(welcome_sidebar_dock.into());
         window.set_welcome_collapsed(welcome_collapsed);

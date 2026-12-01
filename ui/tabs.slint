@@ -243,7 +243,6 @@ component TabMenuItem inherits Rectangle {
 export component TabBar inherits Rectangle {
     in property <[TabInfo]> tabs;
     in property <string> active-id;
-    in property <bool> show-new-tab: true;
     // Warp-style launch menu next to "+" (#427): local shells, then the agent
     // CLIs installed on this machine. Shown even when "+" is hidden (welcome
     // page docked as a sidebar), since it is the only way to start them there.
@@ -332,7 +331,7 @@ export component TabBar inherits Rectangle {
     // Cursor in strip-content space: past the bar's 3px padding and through the
     // scroll offset. A binding, not a stored value, so edge auto-scrolling keeps
     // the ghost and the insertion index live while the pointer stands still.
-    property <length> content-x: root.cursor-x - 3px - flick.content-x;
+    property <length> content-x: root.cursor-x - flick.x - flick.content-x;
     // Ghost's left edge, clamped to the visible part of the strip so it can never
     // be dragged out of sight. Only ever evaluated while a drag is live.
     property <length> ghost-x: clamp(root.content-x - root.grab-offset,
@@ -401,7 +400,7 @@ export component TabBar inherits Rectangle {
 
     // --- Insertion index for a tab dragged in from another pane (#408) ------
     property <bool> ext-hover: root.ext-drag-over && !root.drag-active;
-    property <length> ext-content-x: root.ext-drag-x - 3px - flick.content-x;
+    property <length> ext-content-x: root.ext-drag-x - flick.x - flick.content-x;
     property <int> ext-index: -1;
     changed ext-hover => {
         root.ext-index = root.ext-hover ? 0 : -1;
@@ -418,7 +417,7 @@ export component TabBar inherits Rectangle {
     // so showing the arrows (which shrink the flickable) can't feed back into this
     // condition and form a binding loop. The 64px allows for the two arrows.
     property <bool> tab-overflow:
-        strip.preferred-width > root.width - root.reserve-right - 64px;
+        strip.preferred-width > root.width - root.reserve-right - 94px;
 
     // Drag past either end of an overflowing strip to scroll it (Chrome-style).
     // `!reordering` first, and a single read of `flick.width`, so this stays out of
@@ -440,6 +439,13 @@ export component TabBar inherits Rectangle {
         padding: 3px;
         spacing: 2px;
 
+        IconButton {
+            glyph: "\u{E2C8}"; font-family: "Material Icons";
+            size: 28px;
+            tooltip: @tr("Quick connect");
+            accessible-role: button; accessible-label: @tr("Quick connect");
+            clicked => { root.new-tab(); }
+        }
         // Horizontally-scrollable strip: when the tabs overflow the available
         // width they stay reachable by the arrows or the wheel (#122).
         flick := Flickable {
@@ -527,12 +533,6 @@ export component TabBar inherits Rectangle {
                         }
                     }
                 }
-                if root.show-new-tab : IconButton {
-                    glyph: "+";
-                    size: 28px;
-                    y: (parent.height - self.height) / 2;
-                    clicked => { root.new-tab(); }
-                }
                 IconButton {
                     glyph: "\u{E5CF}";   // expand_more
                     font-family: "Material Icons";
@@ -573,7 +573,7 @@ export component TabBar inherits Rectangle {
     // change the layout that `tab-overflow` reads (avoids a binding loop). Shown
     // only on overflow, masking the edge tab beneath them (#122).
     if root.tab-overflow : Rectangle {
-        x: 3px;
+        x: flick.x;
         y: (parent.height - self.height) / 2;
         width: 26px; height: 26px;
         background: Theme.bg-panel-alt;

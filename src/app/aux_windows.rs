@@ -200,7 +200,9 @@ pub(super) fn wire_pin_on_top(ctx: &WinCtx) {
     let proc_weak = proc_win.as_weak();
     let sys_weak = sys_win.as_weak();
     let editor_weak = editor_win.as_weak();
+    let owner = window.as_weak();
     window.on_pinned_changed(move |pinned| {
+        if let Some(w) = owner.upgrade() { w.invoke_refresh_quick_connect(); }
         if let Some(w) = proc_weak.upgrade() {
             w.set_pinned(pinned);
         }

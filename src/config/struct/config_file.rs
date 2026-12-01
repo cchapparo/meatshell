@@ -2,6 +2,15 @@ use serde::{Deserialize, Serialize};
 
 use super::{DockEdgeSer, OutputHighlightRule, QuickCommand, Secret, Session};
 
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct QuickConnectPreferences {
+    pub group: String,
+    pub session: String,
+    pub position: Option<(i32, i32)>,
+    pub size: Option<(f32, f32)>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct WslProfile {
     pub id: String,
@@ -296,6 +305,8 @@ pub struct ConfigFile {
     /// a "New tab" tab (v0.5). Persisted so the layout choice sticks.
     #[serde(default)]
     pub welcome_as_sidebar: bool,
+    #[serde(default)]
+    pub quick_connect: QuickConnectPreferences,
     /// Width (logical px) of the welcome/session sidebar when docked (v0.5).
     #[serde(default)]
     pub welcome_sidebar_width: f32,

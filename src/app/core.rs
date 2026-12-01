@@ -78,6 +78,7 @@ pub struct WindowState {
     /// keeps a component alive while its window is visible — without these
     /// they'd be destroyed as soon as `open_window` returns. Released when
     /// `forget_window_state` drops this entry on close.
+    pub picker: Rc<crate::ui::QuickConnectWindow>,
     pub proc_win: Rc<ProcWindow>,
     pub sys_win: Rc<SystemInfoWindow>,
     pub editor_win: Rc<EditorWindow>,

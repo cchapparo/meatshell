@@ -1667,6 +1667,7 @@ pub(super) fn listen_for_config_changes(ctx: &WinCtx, sessions_model: &Rc<VecMod
                 apply_dark_mode(&w, &bufs, theme_pref_is_dark(&store.borrow()));
                 // Language translations are process-global; refresh our flag only.
                 w.set_lang_en(crate::i18n::is_en());
+                w.invoke_refresh_quick_connect();
                 // Command-bar visibility is a global preference.
                 w.set_cmd_bar_hidden(store.borrow().cmd_bar_hidden());
                 // Persisted terminal font size (settings stepper) is global too.

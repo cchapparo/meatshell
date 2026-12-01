@@ -121,6 +121,9 @@ pub(super) fn open_window(
     window.set_sys_swap_rows(ModelRc::from(sys_swap_model.clone()));
     window.set_sys_network_rows(ModelRc::from(sys_network_model.clone()));
     window.set_sys_filesystem_rows(ModelRc::from(sys_filesystem_model.clone()));
+    let picker = Rc::new(
+        QuickConnectWindow::new().context("failed to build quick connect window")?,
+    );
     let proc_win = Rc::new(ProcWindow::new().context("failed to build process window")?);
     proc_win.set_custom_titlebar(cfg!(not(target_os = "macos")));
     proc_win.set_is_mac(cfg!(target_os = "macos"));
@@ -194,16 +197,9 @@ pub(super) fn open_window(
     wire_webdav_download(&ctx, &sessions_model);
 
     let tabs_model: Rc<VecModel<TabInfo>> = Rc::new(VecModel::default());
-    tabs_model.push(TabInfo {
-        id: "welcome".into(),
-        title_len: tab_title_len(&t("新标签页", "New tab")),
-        title: t("新标签页", "New tab").into(),
-        kind: "welcome".into(),
-        connected: false,
-        local: false,
-    });
     window.set_tabs(ModelRc::from(tabs_model.clone()));
-    window.set_active_tab_id("welcome".into());
+    window.set_active_tab_id("".into());
+    super::quick_connect::wire(&window, &picker, store.clone(), sessions_model.clone());
 
     let terminals_model: Rc<VecModel<TerminalState>> = Rc::new(VecModel::default());
     window.set_terminals(ModelRc::from(terminals_model.clone()));
@@ -211,17 +207,9 @@ pub(super) fn open_window(
     let editor_docs_model: Rc<VecModel<EditorDoc>> = Rc::new(VecModel::default());
     window.set_editor_docs(ModelRc::from(editor_docs_model.clone()));
 
-    // Split-pane layout tree (v0.5). Starts as a single pane owning the welcome
-    // tab; tab opens/closes/moves mutate it and re-flatten into the `panes`
-    // model. `content_size` is the pane-area px size reported from Slint.
-    // In welcome-as-sidebar mode the session list lives in a left panel, so the
-    // layout starts empty (no "welcome" tab); otherwise it owns the welcome tab.
-    let welcome_sidebar = store.borrow().welcome_as_sidebar();
-    let layout: Rc<RefCell<crate::layout::Layout>> = Rc::new(RefCell::new(if welcome_sidebar {
-        crate::layout::Layout::new(Vec::new(), String::new())
-    } else {
-        crate::layout::Layout::new(vec!["welcome".into()], "welcome".into())
-    }));
+    let layout = Rc::new(RefCell::new(crate::layout::Layout::new(
+        Vec::new(), String::new(),
+    )));
     let content_size: Rc<std::cell::Cell<(f32, f32)>> =
         Rc::new(std::cell::Cell::new((1200.0, 800.0)));
 
@@ -231,7 +219,11 @@ pub(super) fn open_window(
     // even before the stacked renderer lights up.
     let dock_stacks: Rc<RefCell<DockStacks>> = Rc::new(RefCell::new(DockStacks::default()));
     {
-        let saved = store.borrow().dock_stacks();
+        let mut saved = store.borrow().dock_stacks();
+        for edge in &mut saved {
+            edge.slots.retain(|slot| slot.kind != "welcome");
+        }
+        saved.retain(|edge| !edge.slots.is_empty());
         {
             let mut ds = dock_stacks.borrow_mut();
             ds.from_saved(&saved);
@@ -243,10 +235,6 @@ pub(super) fn open_window(
                     "sidebar" => {
                         window.set_sidebar_dock(edge.clone());
                         window.set_sidebar_collapsed(false);
-                    }
-                    "welcome" => {
-                        window.set_welcome_sidebar_dock(edge.clone());
-                        window.set_welcome_collapsed(false);
                     }
                     "quick" => {
                         window.set_quick_panel_dock(edge.clone());
@@ -418,64 +406,7 @@ pub(super) fn open_window(
             }
         });
     }
-    // Toggle welcome-as-sidebar at runtime: persist, then move the welcome tab in
-    // or out of the split-tree (sidebar mode = no welcome tab) and re-flatten.
-    {
-        let weak = window.as_weak();
-        let store = store.clone();
-        let layout = layout.clone();
-        let content_size = content_size.clone();
-        let tabs_model = tabs_model.clone();
-        let panes_model = panes_model.clone();
-        let splitters_model = splitters_model.clone();
-        let wds_dock = dock_stacks.clone();
-        let wds_pm = dock_panels_model.clone();
-        let wds_dm = dock_dividers_model.clone();
-        let wds_da = da_size.clone();
-        window.on_set_welcome_as_sidebar(move |v| {
-            // The property is two-way-bound through InterfacePanel and changing
-            // it destroys/recreates the Welcome subtree that owns the Switch.
-            // Persist first: saving config does not touch the Slint tree, and
-            // doing it synchronously means an immediate window close cannot
-            // lose the preference. Only the property/layout transition needs
-            // to wait until this Switch callback has returned (#323).
-            {
-                let mut s = store.borrow_mut();
-                s.set_welcome_as_sidebar(v);
-                if let Err(error) = s.save() {
-                    tracing::warn!("failed to persist welcome sidebar preference: {error:#}");
-                }
-            }
-            let weak = weak.clone();
-            let layout = layout.clone();
-            let content_size = content_size.clone();
-            let tabs_model = tabs_model.clone();
-            let panes_model = panes_model.clone();
-            let splitters_model = splitters_model.clone();
-            let wds_dock = wds_dock.clone();
-            let wds_pm = wds_pm.clone();
-            let wds_dm = wds_dm.clone();
-            let wds_da = wds_da.clone();
-            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-                if let Some(w) = weak.upgrade() {
-                    w.set_welcome_as_sidebar(v);
-                    {
-                        let mut lay = layout.borrow_mut();
-                        update_welcome_tab(&mut lay, v);
-                    }
-                    refresh_panes(
-                        &w,
-                        &layout.borrow(),
-                        content_size.get(),
-                        &tabs_model,
-                        &panes_model,
-                        &splitters_model,
-                    );
-                    refresh_dock(&w, &wds_dock, &wds_pm, &wds_dm, wds_da.get());
-                }
-            });
-        });
-    }
+
     wire_pane_sftp_and_font_zoom(&ctx, &terminals_model);
 
     // Per-tab connection status + remote resources, the latest local sample,
@@ -497,6 +428,7 @@ pub(super) fn open_window(
     core.window_states.borrow_mut().insert(
         window_id,
         WindowState {
+            picker: picker.clone(),
             main_win: window.clone(),
             weak: window.as_weak(),
             handles: handles.clone(),

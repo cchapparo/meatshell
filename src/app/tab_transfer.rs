@@ -511,6 +511,9 @@ pub(super) fn forget_window_state(core: &Rc<AppCore>, window_id: u64) {
         // Deterministic teardown: stop this window's repeated timers and hide
         // its monitor windows now rather than relying on the handle drops.
         st.timers.borrow_mut().clear();
+        if st.picker.window().is_visible() {
+            st.picker.invoke_close_window();
+        }
         let _ = st.proc_win.hide();
         let _ = st.sys_win.hide();
         let _ = st.editor_win.hide();

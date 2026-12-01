@@ -1,0 +1,171 @@
+import { Theme, ThemePalette } from "theme.slint";
+import { SessionInfo } from "welcome.slint";
+import { Button, LineEdit, ScrollView, Palette } from "std-widgets.slint";
+
+component CellText inherits Text {
+    color: Theme.text-primary;
+    font-size: Theme.fs-md;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component Columns inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> host;
+    in property <string> port;
+    in property <string> user;
+    spacing: 8px; padding-left: 9px; padding-right: 9px;
+    CellText { text: root.name; horizontal-stretch: 4; min-width: 24px; preferred-width: 24px; }
+    CellText { text: root.host; horizontal-stretch: 5; min-width: 24px; preferred-width: 24px; }
+    CellText { text: root.port; width: 52px * Theme.ui-scale; }
+    CellText { text: root.user; width: 68px * Theme.ui-scale; }
+}
+
+export component QuickConnectWindow inherits Window {
+    in property <bool> lang-en;
+    in property <bool> pinned;
+    always-on-top: root.pinned;
+    in-out property <bool> dark-mode <=> Theme.dark;
+    in-out property <float> ui-scale <=> Theme.ui-scale;
+    in-out property <string> ui-font-family <=> Theme.ui-font-family;
+    in-out property <ThemePalette> theme-palette-dark <=> Theme.palette-dark;
+    in-out property <ThemePalette> theme-palette-light <=> Theme.palette-light;
+    init => { Palette.color-scheme = root.dark-mode ? ColorScheme.dark : ColorScheme.light; }
+    changed dark-mode => { Palette.color-scheme = root.dark-mode ? ColorScheme.dark : ColorScheme.light; }
+    default-font-family: Theme.ui-font-family;
+    title: @tr("Quick connect");
+    background: Theme.bg-panel;
+    preferred-width: 760px; preferred-height: 480px;
+    min-width: 490px; min-height: 285px;
+
+    in property <[SessionInfo]> rows;
+    in property <[string]> groups;
+    in property <[string]> move-groups;
+    pure callback group-empty(string) -> bool;
+    in-out property <string> group;
+    in-out property <string> query;
+    in-out property <int> selected: -1;
+    property <SessionInfo> current: root.rows[root.selected];
+    callback refresh();
+    callback open-session(string);
+    callback close-window();
+    callback manage(string, string, string);
+    public function focus-search() { search.focus(); }
+    public function choose(index: int) {
+        root.selected = index;
+        list.reveal(index);
+    }
+    function connect() {
+        if root.selected >= 0 && root.selected < root.rows.length { root.open-session(root.current.id); }
+    }
+
+    FocusScope {
+        forward-focus: search;
+        capture-key-pressed(e) => {
+            if e.text == Key.Escape { root.close-window(); accept }
+            else if (e.text == Key.UpArrow || e.text == Key.DownArrow) && root.rows.length > 0 {
+                root.choose(clamp(root.selected + (e.text == Key.UpArrow ? -1 : 1), 0, root.rows.length - 1)); accept
+            } else { reject }
+        }
+        VerticalLayout {
+            HorizontalLayout {
+                height: 48px; padding: 8px; spacing: 8px;
+                search := LineEdit {
+                    horizontal-stretch: 1;
+                    placeholder-text: @tr("Search by name or host...");
+                    text <=> root.query;
+                    edited => { root.refresh(); }
+                    accepted => { root.connect(); }
+                }
+                Button { text: @tr("+ New session"); clicked => { root.manage("new", "", root.group); } }
+            }
+            Rectangle { height: 1px; background: Theme.border-subtle; }
+            HorizontalLayout {
+                vertical-stretch: 1;
+                Rectangle {
+                    width: 146px * Theme.ui-scale;
+                    background: Theme.bg-panel-alt;
+                    ScrollView {
+                        VerticalLayout {
+                            padding: 4px; spacing: 2px; alignment: start;
+                            for g in root.groups : Rectangle {
+                                height: 30px * Theme.ui-scale;
+                                background: (root.query != "" ? g == "" : root.group == g) ? Theme.bg-active
+                                    : group-touch.has-hover ? Theme.bg-hover : transparent;
+                                HorizontalLayout {
+                                    padding-left: 7px; spacing: 5px;
+                                    Text { text: "\u{E2C7}"; font-family: "Material Icons"; color: Theme.text-secondary; vertical-alignment: center; }
+                                    CellText { text: g == "" ? (root.lang-en ? "All sessions" : "全部会话") : g; horizontal-stretch: 1; }
+                                }
+                                group-touch := TouchArea {
+                                    clicked => { root.group = g; root.query = ""; root.refresh(); search.focus(); }
+                                }
+                                ContextMenuArea {
+                                    Menu {
+                                        MenuItem { title: @tr("New group"); activated => { root.manage("new-group", "", ""); } }
+                                        MenuItem { title: @tr("Edit group"); enabled: g != "" && g != "default" && g != "system" && g != "agents"; activated => { root.manage("edit-group", "", g); } }
+                                        MenuItem { title: @tr("Delete group"); enabled: root.group-empty(g) && g != "" && g != "default" && g != "system" && g != "agents"; activated => { root.manage("delete-group", "", g); } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle { width: 1px; background: Theme.border-subtle; }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Rectangle {
+                        height: 30px * Theme.ui-scale; background: Theme.bg-panel-alt;
+                        Columns { name: @tr("Name"); host: @tr("Host"); port: @tr("Port"); user: root.lang-en ? "User" : "用户"; }
+                    }
+                    list := Flickable {
+                        vertical-stretch: 1; content-width: self.width;
+                        property <length> row-height: 32px * Theme.ui-scale;
+                        content-height: max(self.height, root.rows.length * self.row-height);
+                        public function reveal(i: int) {
+                            if i < 0 { self.content-y = 0px; return; }
+                            let top = i * self.row-height;
+                            self.content-y = clamp(self.content-y, -top, min(0px, self.height - top - self.row-height));
+                        }
+                        if root.rows.length == 0 : Text {
+                            text: root.query != "" ? (root.lang-en ? "No matching sessions" : "没有匹配的会话") : (root.lang-en ? "No sessions in this group" : "这个分组还没有会话");
+                            color: Theme.text-muted; y: 20px; horizontal-alignment: center;
+                        }
+                        for row[i] in root.rows : Rectangle {
+                            y: i * list.row-height; height: list.row-height;
+                            background: root.selected == i ? Theme.bg-active : row-touch.has-hover ? Theme.bg-hover : Theme.bg-panel;
+                            Columns {
+                                name: row.name; host: row.serial-detail != "" ? row.serial-detail : row.host;
+                                port: row.port > 0 && row.serial-detail == "" ? row.port : ""; user: row.user;
+                            }
+                            if root.selected == i : Rectangle { x: 0px; width: 2px; background: Theme.accent; }
+                            row-touch := TouchArea {
+                                clicked => { root.selected = i; search.focus(); }
+                                double-clicked => { root.open-session(row.id); }
+                            }
+                            if !row.builtin : ContextMenuArea {
+                                Menu {
+                                    MenuItem { title: @tr("Edit"); activated => { root.selected = i; root.manage("edit", row.id, ""); } }
+                                    MenuItem { title: @tr("Duplicate"); activated => { root.manage("duplicate", row.id, ""); } }
+                                    Menu {
+                                        title: @tr("Move to");
+                                        for dest in root.move-groups : MenuItem { title: dest; enabled: dest != row.group; activated => { root.manage("move", row.id, dest); } }
+                                    }
+                                    MenuItem { title: root.lang-en ? "Move up" : "上移"; enabled: root.query == "" && i > 0 && root.rows[i - 1].group == row.group; activated => { root.manage("up", row.id, ""); } }
+                                    MenuItem { title: root.lang-en ? "Move down" : "下移"; enabled: root.query == "" && i + 1 < root.rows.length && root.rows[i + 1].group == row.group; activated => { root.manage("down", row.id, ""); } }
+                                    MenuItem { title: @tr("Delete"); activated => { root.manage("delete", row.id, ""); } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.border-subtle; }
+            HorizontalLayout {
+                height: 46px; spacing: 8px; padding: 8px;
+                CellText { horizontal-stretch: 1; text: root.selected >= 0 ? (root.current.user != "" ? root.current.user + "@" : "") + root.current.host + (root.current.port > 0 ? ":" + root.current.port : "") : ""; }
+                Button { text: root.lang-en ? "Connect" : "连接"; primary: true; enabled: root.selected >= 0; clicked => { root.connect(); } }
+            }
+        }
+    }
+}

@@ -1,0 +1,276 @@
+//! Each main window owns one native session picker. Connections and management
+//! actions go through its original callbacks so prompts belong to the same window.
+use super::*;
+use crate::config::QuickConnectPreferences;
+
+fn refresh(picker: &QuickConnectWindow, sessions: &VecModel<SessionInfo>, preferred: &str) {
+    let group = picker.get_group();
+    let query = picker.get_query().trim().to_lowercase();
+    let mut groups = vec![SharedString::new()];
+    let mut rows = Vec::new();
+    for row in sessions.iter() {
+        if !row.group_header.is_empty() && !groups.contains(&row.group_header) {
+            groups.push(row.group_header.clone());
+        }
+        if !row.id.is_empty() {
+            rows.push(row);
+        }
+    }
+    let valid_group = groups.contains(&group);
+    if !valid_group {
+        picker.set_group(SharedString::new());
+    }
+    rows.retain(|row| {
+        if query.is_empty() {
+            !valid_group || group.is_empty() || row.group == group
+        } else {
+            row.name.to_lowercase().contains(&query) || row.host.to_lowercase().contains(&query)
+        }
+    });
+    let selected = rows
+        .iter()
+        .position(|row| row.id == preferred)
+        .or_else(|| (!rows.is_empty()).then_some(0));
+    let mut destinations = vec![SharedString::from("default")];
+    destinations.extend(
+        groups
+            .iter()
+            .filter(|g| !g.is_empty() && !is_reserved_session_group(g) && g.as_str() != "agents")
+            .cloned(),
+    );
+    picker.set_move_groups(ModelRc::from(destinations.as_slice()));
+    picker.set_groups(ModelRc::from(groups.as_slice()));
+    picker.set_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+    picker.invoke_choose(selected.map(|index| index as i32).unwrap_or(-1));
+}
+
+fn selected_id(picker: &QuickConnectWindow) -> SharedString {
+    usize::try_from(picker.get_selected())
+        .ok()
+        .and_then(|i| picker.get_rows().row_data(i))
+        .map(|row| row.id)
+        .unwrap_or_default()
+}
+
+fn restore_geometry(
+    main: &AppWindow,
+    picker: &QuickConnectWindow,
+    prefs: &QuickConnectPreferences,
+) {
+    let monitor = main
+        .window()
+        .with_winit_window(|native| {
+            let saved = prefs.position.and_then(|(x, y)| {
+                native.available_monitors().find(|monitor| {
+                    let origin = monitor.position();
+                    let size = monitor.size();
+                    x >= origin.x
+                        && y >= origin.y
+                        && i64::from(x) < i64::from(origin.x) + i64::from(size.width)
+                        && i64::from(y) < i64::from(origin.y) + i64::from(size.height)
+                })
+            });
+            saved
+                .or_else(|| native.current_monitor())
+                .or_else(|| native.primary_monitor())
+        })
+        .flatten();
+    let (width, height) = prefs.size.unwrap_or((760., 480.));
+    let Some(monitor) = monitor else {
+        if let Some((x, y)) = prefs.position {
+            picker
+                .window()
+                .set_position(slint::PhysicalPosition::new(x, y));
+        }
+        picker
+            .window()
+            .set_size(slint::LogicalSize::new(width, height));
+        return;
+    };
+    let scale = monitor.scale_factor() as f32;
+    let origin = monitor.position();
+    let screen = monitor.size();
+    let width = width.clamp(490., (screen.width as f32 / scale - 16.).max(490.));
+    let height = height.clamp(285., (screen.height as f32 / scale - 64.).max(285.));
+    let w = (width * scale).round() as i32;
+    let h = (height * scale).round() as i32;
+    let owner = main.window().position();
+    let size = main.window().size();
+    let center = (
+        owner.x + (size.width as i32 - w) / 2,
+        owner.y + (size.height as i32 - h) / 2,
+    );
+    let (x, y) = prefs
+        .position
+        .filter(|&(x, y)| {
+            x >= origin.x
+                && y >= origin.y
+                && i64::from(x) < i64::from(origin.x) + i64::from(screen.width)
+                && i64::from(y) < i64::from(origin.y) + i64::from(screen.height)
+        })
+        .unwrap_or(center);
+    picker
+        .window()
+        .set_size(slint::PhysicalSize::new(w as u32, h as u32));
+    picker.window().set_position(slint::PhysicalPosition::new(
+        x.clamp(origin.x, origin.x + (screen.width as i32 - w).max(0)),
+        y.clamp(
+            origin.y,
+            origin.y + (screen.height as i32 - h - (36. * scale) as i32).max(0),
+        ),
+    ));
+}
+
+pub(super) fn wire(
+    main: &AppWindow,
+    picker: &QuickConnectWindow,
+    store: Rc<RefCell<ConfigStore>>,
+    sessions: Rc<VecModel<SessionInfo>>,
+) {
+    let all = sessions.clone();
+    picker.on_group_empty(move |g| !all.iter().any(|r| r.group == g && !r.id.is_empty()));
+    let weak = picker.as_weak();
+    let list = sessions.clone();
+    picker.on_refresh(move || {
+        if let Some(p) = weak.upgrade() {
+            refresh(&p, &list, &selected_id(&p));
+        }
+    });
+    let weak = picker.as_weak();
+    let owner = main.as_weak();
+    main.on_refresh_quick_connect(move || {
+        if let (Some(p), Some(w)) = (weak.upgrade(), owner.upgrade()) {
+            if p.window().is_visible() {
+                sync_appearance(&w, &p);
+                p.invoke_refresh();
+            }
+        }
+    });
+    let weak = picker.as_weak();
+    let owner = main.as_weak();
+    let config = store.clone();
+    main.on_open_quick_connect(move || {
+        let (Some(p), Some(w)) = (weak.upgrade(), owner.upgrade()) else {
+            return;
+        };
+        if !p.window().is_visible() {
+            let prefs = config.borrow().cache.quick_connect.clone();
+            sync_appearance(&w, &p);
+            p.set_query(SharedString::new());
+            p.set_group(prefs.group.clone().into());
+            refresh(&p, &sessions, &prefs.session);
+            restore_geometry(&w, &p, &prefs);
+            if let Err(e) = p.show() {
+                tracing::warn!("show quick connect: {e}");
+                return;
+            }
+        }
+        p.window().with_winit_window(|native| {
+            native.set_minimized(false);
+            native.focus_window();
+        });
+        p.invoke_focus_search();
+    });
+    let weak = picker.as_weak();
+    picker.on_close_window(move || {
+        let Some(p) = weak.upgrade() else { return };
+        if !p.window().is_visible() {
+            return;
+        }
+        let pos = p.window().position();
+        let size = p.window().size().to_logical(p.window().scale_factor());
+        let next = QuickConnectPreferences {
+            group: p.get_group().into(),
+            session: selected_id(&p).into(),
+            position: Some((pos.x, pos.y)),
+            size: Some((size.width, size.height)),
+        };
+        {
+            let mut store = store.borrow_mut();
+            if next != store.cache.quick_connect {
+                store.cache.quick_connect = next;
+                if let Err(e) = store.save() {
+                    tracing::warn!("save quick connect preferences: {e}");
+                }
+            }
+        }
+        let _ = p.hide();
+    });
+    let weak = picker.as_weak();
+    picker.window().on_close_requested(move || {
+        if let Some(p) = weak.upgrade() {
+            p.invoke_close_window();
+        }
+        slint::CloseRequestResponse::KeepWindowShown
+    });
+    let owner = main.as_weak();
+    let weak = picker.as_weak();
+    picker.on_open_session(move |id| {
+        if let (Some(p), Some(main)) = (weak.upgrade(), owner.upgrade()) {
+            if !p.get_group().is_empty() && !p.get_query().trim().is_empty() {
+                if let Some(row) = p.get_rows().iter().find(|r| r.id == id) {
+                    p.set_group(row.group);
+                }
+            }
+            p.invoke_close_window();
+            main.window().with_winit_window(|w| w.focus_window());
+            main.invoke_connect_session(id);
+        }
+    });
+    let owner = main.as_weak();
+    let weak = picker.as_weak();
+    picker.on_manage(move |action, id, group| {
+        let (Some(main), Some(p)) = (owner.upgrade(), weak.upgrade()) else {
+            return;
+        };
+        match action.as_str() {
+            "duplicate" => main.invoke_duplicate_session(id),
+            "delete" => main.invoke_remove_session(id),
+            "move" => main.invoke_move_session(id, group),
+            "up" | "down" => {
+                if main.invoke_reorder_session(id, if action == "up" { -1 } else { 1 }) {
+                    main.invoke_reorder_session_end();
+                }
+            }
+            "delete-group" => {
+                if !main
+                    .get_sessions()
+                    .iter()
+                    .any(|r| r.group == group && !r.id.is_empty())
+                {
+                    main.invoke_delete_group(group);
+                }
+            }
+            "new" | "edit" | "edit-group" | "new-group" => {
+                p.invoke_close_window();
+                main.window().with_winit_window(|w| w.focus_window());
+                match action.as_str() {
+                    "edit" => main.invoke_edit_session(id),
+                    "new" => {
+                        main.invoke_new_session_clicked();
+                        if !is_reserved_session_group(group.as_str()) && group != "agents" {
+                            main.set_dialog_group(group);
+                        }
+                    }
+                    _ => {
+                        main.set_group_dialog_orig(group.clone());
+                        main.set_group_dialog_name(group);
+                        main.set_group_dialog_error(SharedString::new());
+                        main.set_group_dialog_open(true);
+                    }
+                }
+            }
+            _ => {}
+        }
+    });
+}
+
+fn sync_appearance(main: &AppWindow, picker: &QuickConnectWindow) {
+    picker.set_lang_en(main.get_lang_en());
+    picker.set_dark_mode(main.get_dark_mode());
+    picker.set_ui_scale(main.get_ui_scale());
+    picker.set_ui_font_family(main.get_ui_font_family());
+    picker.set_theme_palette_dark(main.get_theme_palette_dark());
+    picker.set_theme_palette_light(main.get_theme_palette_light());
+    picker.set_pinned(main.get_pinned());
+}

@@ -430,6 +430,7 @@ fn refresh(
         .collect();
     w.set_custom_agents(slint::ModelRc::new(slint::VecModel::from(custom)));
     super::sync_sessions_for_window(weak, &store, sessions_model);
+    w.invoke_refresh_quick_connect();
 }
 
 #[cfg(test)]

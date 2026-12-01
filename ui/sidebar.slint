@@ -379,13 +379,17 @@ component StatusBlock inherits Rectangle {
     }
     if root.conn-host != "" : TouchArea {
         y: 33px; height: 27px; mouse-cursor: pointer;
-        clicked => { root.copy-host(root.conn-host); root.copied = true; copied-timer.restart(); }
+        clicked => {
+            root.copy-host(root.conn-host);
+            if root.copied { copied-timer.restart(); } else { root.copied = true; }
+        }
     }
+    changed conn-host => { root.copied = false; }
     // Auto-hide the "Copied" badge a moment after the click.
     copied-timer := Timer {
-        interval: 1400ms;
-        running: false;
-        triggered => { root.copied = false; self.running = false; }
+        interval: 1500ms;
+        running: root.copied;
+        triggered => { root.copied = false; }
     }
 }
 

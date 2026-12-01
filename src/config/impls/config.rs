@@ -1372,12 +1372,6 @@ impl ConfigStore {
     pub fn set_sidebar_collapsed(&mut self, v: bool) {
         self.cache.sidebar_collapsed = Some(v);
     }
-    pub fn welcome_as_sidebar(&self) -> bool {
-        self.cache.welcome_as_sidebar
-    }
-    pub fn set_welcome_as_sidebar(&mut self, v: bool) {
-        self.cache.welcome_as_sidebar = v;
-    }
     pub fn welcome_sidebar_width(&self) -> f32 {
         let w = self.cache.welcome_sidebar_width;
         if w <= 0.0 {

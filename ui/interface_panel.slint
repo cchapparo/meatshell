@@ -553,7 +553,6 @@ export component InterfacePanel inherits Rectangle {
     in-out property <int> ssh-keepalive-interval: 30;
     in-out property <int> ssh-keepalive-max: 3;
     in-out property <bool> zen-mode: false;
-    in-out property <bool> welcome-as-sidebar;
     in-out property <bool> quick-commands-as-sidebar;
     in-out property <bool> update-check-enabled;
     in property <string> update-version;
@@ -656,7 +655,6 @@ export component InterfacePanel inherits Rectangle {
     callback save-global-socks5(bool, string, string, bool);
     callback set-ssh-keepalive(bool /* enabled */, int /* interval s */, int /* max missed */);
     callback set-zen-mode(bool);
-    callback set-welcome-as-sidebar(bool);
     callback set-quick-commands-as-sidebar(bool);
     callback set-update-check-enabled(bool);   // startup new-version check (#184)
     callback set-mcp-permissions(bool, bool, bool, bool);
@@ -1903,21 +1901,6 @@ export component InterfacePanel inherits Rectangle {
                     Switch {
                         on: root.collapse-sftp-default;
                         toggled(v) => { root.collapse-sftp-default = v; root.set-collapse-sftp-default(v); }
-                    }
-                }
-                // Welcome page as a sidebar — lived on its own "Welcome page"
-                // settings page before; it is a sidebar option like the rest.
-                SettingRow {
-                    label: root.lang-en ? "Show the welcome page as a sidebar" : "欢迎页设为侧栏";
-                    desc: root.lang-en
-                        ? "Dock the session list on the left instead of a \"New tab\" tab; opened sessions fill the center."
-                        : "把会话列表停靠在左侧,不再用「新标签页」标签;打开的会话占据中央区域。";
-                    Switch {
-                        on: root.welcome-as-sidebar;
-                        // Applying this binding destroys/recreates the Welcome
-                        // subtree. Rust defers that work until this Switch
-                        // callback has returned, so do not mutate it here (#323).
-                        toggled(v) => { root.set-welcome-as-sidebar(v); }
                     }
                 }
                 SettingRow {

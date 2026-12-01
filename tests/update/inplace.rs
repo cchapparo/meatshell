@@ -146,7 +146,8 @@ fn system_install_asset_names_match_the_release_workflow() {
     );
     let workflow = read(&Path::new(env!("CARGO_MANIFEST_DIR")).join(".github/workflows/release.yml"));
     assert!(workflow.contains("meatshell-${{ github.ref_name }}-linux-x86_64.flatpak"));
-    assert!(workflow.contains(r#"DEB="target/debian/meatshell-${GITHUB_REF_NAME:-dev}-${{ matrix.name }}.deb""#));
+    assert!(workflow.contains("github.ref_type == 'tag' && github.ref_name"));
+    assert!(workflow.contains(r#"DEB="target/debian/meatshell-${PACKAGE_VERSION}-${{ matrix.name }}.deb""#));
 }
 
 #[test]

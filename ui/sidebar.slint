@@ -300,12 +300,6 @@ component NetGraph inherits VerticalLayout {
             }
         }
     }
-    if !root.compact : HorizontalLayout {
-        spacing: 5px;
-        height: 14px;
-        Text { text: root.history.unit; color: Theme.text-muted; font-size: Theme.fs-xs; }
-        Rectangle { horizontal-stretch: 1; }
-    }
 }
 
 // --- Reusable sections -----------------------------------------------------

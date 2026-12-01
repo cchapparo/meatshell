@@ -6,6 +6,7 @@ mod network;
 fn marks_owner_and_preserves_source_tab() {
     let input = vec![
         ProcInfo {
+            rss_kib: None,
             pid: 10,
             user: "alice".into(),
             cpu: 1.0,
@@ -13,6 +14,7 @@ fn marks_owner_and_preserves_source_tab() {
             command: "own".into(),
         },
         ProcInfo {
+            rss_kib: None,
             pid: 11,
             user: "root".into(),
             cpu: 3.0,
@@ -36,9 +38,10 @@ fn privilege_rules_match_effective_login_user() {
 }
 
 #[test]
-fn sidebar_ranking_uses_raw_load_and_scales_only_its_own_rows() {
+fn sidebar_ranking_preserves_multicore_load_and_absolute_percentages() {
     let input: Vec<_> = (0..7)
         .map(|i| ProcInfo {
+            rss_kib: None,
             pid: i + 1,
             user: "root".into(),
             cpu: [200.0, 400.0, 0.1, 5.0, 0.0, 1.0, 2.0][i as usize],
@@ -52,12 +55,12 @@ fn sidebar_ranking_uses_raw_load_and_scales_only_its_own_rows() {
     assert_eq!(cpu[1].pid, "1");
     assert_eq!(cpu[0].cpu, "400.0");
     assert_eq!(cpu[0].cpu_frac, 1.0);
-    assert_eq!(cpu[1].cpu_frac, 0.5);
+    assert_eq!(cpu[1].cpu_frac, 1.0);
     assert_eq!(cpu[0].command, "process1");
     let mem = top_process_rows(&input, "root", "two", "mem");
     assert_eq!(mem[0].pid, "3");
-    assert_eq!(mem[0].mem, "80.0");
-    assert_eq!(mem[0].mem_frac, 1.0);
+    assert_eq!(mem[0].mem, "80.0%");
+    assert_eq!(mem[0].mem_frac, 0.8);
     assert!(mem.iter().all(|p| p.tab_id == "two"));
     let full = proc_rows(&input, "root", "one");
     assert_eq!(full.len(), 7);
@@ -69,6 +72,7 @@ fn sidebar_ranking_uses_raw_load_and_scales_only_its_own_rows() {
 fn sidebar_ranking_handles_idle_and_invalid_metrics_without_nan_bars() {
     let input = vec![
         ProcInfo {
+            rss_kib: None,
             pid: 7,
             user: "root".into(),
             cpu: f32::NAN,
@@ -76,6 +80,7 @@ fn sidebar_ranking_handles_idle_and_invalid_metrics_without_nan_bars() {
             command: "[kdamond.0]".into(),
         },
         ProcInfo {
+            rss_kib: None,
             pid: 2,
             user: "root".into(),
             cpu: 0.0,
@@ -143,7 +148,7 @@ fn sidebar_resource_rows_stay_compact_when_local_or_remote_panel_grows() {
                             edge: "left".into(),
                             x: 0.0,
                             y: 0.0,
-                            w: 298.0,
+                            w: 272.0,
                             h: height as f32,
                         },
                     ])));
@@ -172,22 +177,22 @@ fn sidebar_resource_rows_stay_compact_when_local_or_remote_panel_grows() {
                         let p = pixels[y * 1200 + x];
                         [p.r, p.g, p.b]
                     };
-                    let y = (0..200).find(|&y| rgb(66,y) == border).expect("CPU frame");
+                    let y = (0..200).find(|&y| rgb(51, y) == border).expect("CPU frame");
                     let positions = [y, y + 25, y + 50];
                     for (row, ink, filled) in [(y, cpu, 38), (y+25, memory, 51), (y+50, empty, 0)] {
                         // Test across the track above the text baseline.
-                        let count = (64..276).filter(|&x| rgb(x, row+1) == ink).count();
+                        let count = (49..261).filter(|&x| rgb(x, row + 1) == ink).count();
                         if filled == 0 {
                             assert_eq!(count, 212, "zero swap should have an empty track");
                         } else {
                             assert_eq!(count, filled-1, "fill width should follow its fraction");
                         }
-                        assert_ne!(rgb(275, row), empty);
-                        assert_eq!(rgb(275, row+17), empty);
-                        assert_eq!(rgb(275, row+18), rgb(275,row), "19px square frame");
+                        assert_ne!(rgb(260, row), empty);
+                        assert_eq!(rgb(260, row + 17), empty);
+                        assert_eq!(rgb(260, row + 18), rgb(260, row), "19px square frame");
                     }
                     assert!(
-                        positions[0] < 170,
+                        positions[0] < 205,
                         "CPU bar is too far below its heading: {positions:?}"
                     );
                     if let Some(previous) = &previous_positions {
@@ -255,6 +260,7 @@ fn sidebar_process_summary_tracks_sort_session_disconnect_and_live_updates() {
             (5, 0.1, 4.0, "/usr/bin/memory-hog"),
         ]
         .map(|(pid, cpu, mem, command)| ProcInfo {
+            rss_kib: None,
             pid,
             cpu,
             mem,
@@ -285,6 +291,7 @@ fn sidebar_process_summary_tracks_sort_session_disconnect_and_live_updates() {
                     state: 1,
                     user: "alice".into(),
                     procs: vec![ProcInfo {
+                        rss_kib: None,
                         pid: 99,
                         cpu: 1.0,
                         mem: 2.0,
@@ -355,14 +362,14 @@ fn sidebar_process_summary_tracks_sort_session_disconnect_and_live_updates() {
                 button: slint::platform::PointerEventButton::Left,
             });
         };
-        click(50.0, 242.0);
+        click(50.0, 274.0);
         render();
         assert_eq!(ui.get_top_proc_sort(), "mem");
         assert_eq!(
             ui.get_top_procs().row_data(0).unwrap().command,
             "memory-hog"
         );
-        click(110.0, 242.0);
+        click(110.0, 274.0);
         render();
         assert_eq!(ui.get_top_proc_sort(), "cpu");
         assert_eq!(

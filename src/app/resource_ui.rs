@@ -105,7 +105,11 @@ pub(super) fn disk_rows(disks: &[(String, u64, u64)]) -> Vec<DiskInfo> {
 }
 
 pub(super) fn disk_model(disks: &[(String, u64, u64)]) -> ModelRc<DiskInfo> {
-    ModelRc::from(Rc::new(VecModel::from(disk_rows(disks))))
+    let mut rows = disk_rows(disks);
+    for (row, (_, free, total)) in rows.iter_mut().zip(disks) {
+        row.detail = format!("{}/{}", chart_rate(*free as f64), chart_rate(*total as f64)).into();
+    }
+    ModelRc::new(VecModel::from(rows))
 }
 
 /// Build the process-monitor model for the popup (#23). `cpu`/`mem` are
@@ -160,27 +164,19 @@ pub(super) fn top_process_rows(
     let mut ranked = procs.to_vec();
     ranked.sort_by(|a, b| value(b).total_cmp(&value(a)).then(a.pid.cmp(&b.pid)));
     ranked.truncate(4);
-    let max_cpu = ranked
-        .iter()
-        .map(|p| p.cpu)
-        .filter(|n| n.is_finite())
-        .fold(0.0_f32, f32::max);
-    let max_mem = ranked
-        .iter()
-        .map(|p| p.mem)
-        .filter(|n| n.is_finite())
-        .fold(0.0_f32, f32::max);
     let mut rows = proc_rows(&ranked, current_user, tab_id);
     for (row, process) in rows.iter_mut().zip(&ranked) {
-        let fraction = |n: f32, max: f32| {
-            if max > 0.0 && n.is_finite() {
-                (n / max).clamp(0.0, 1.0)
-            } else {
-                0.0
-            }
-        };
-        row.cpu_frac = fraction(process.cpu, max_cpu);
-        row.mem_frac = fraction(process.mem, max_mem);
+        row.mem = process
+            .rss_kib
+            .map(|kib| chart_rate(kib as f64 * 1024.0))
+            .unwrap_or_else(|| format!("{}%", row.mem))
+            .into();
+        if !process.cpu.is_finite() {
+            row.cpu_frac = 0.0;
+        }
+        if !process.mem.is_finite() {
+            row.mem_frac = 0.0;
+        }
         let first = process.command.split_whitespace().next().unwrap_or("");
         row.command = first.rsplit('/').next().unwrap_or(first).into();
     }

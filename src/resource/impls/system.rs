@@ -87,7 +87,10 @@ impl SystemSampler {
             .filter(|(_, _, total)| *total > 0)
             .collect();
 
+        let avg = System::load_average();
         SystemSnapshot {
+            uptime: Some(System::uptime()),
+            load: Some([avg.one, avg.five, avg.fifteen]),
             cpu_percent,
             mem_percent,
             swap_percent,

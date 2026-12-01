@@ -148,7 +148,7 @@ fn network_graph_renders_both_directions_at_reference_size_and_inspects_real_sam
                 edge: "left".into(),
                 x: 0.0,
                 y: 0.0,
-                w: 298.0,
+                w: 272.0,
                 h: 862.0,
             },
         ])));
@@ -244,17 +244,26 @@ fn network_graph_renders_both_directions_at_reference_size_and_inspects_real_sam
             // 258px graph, 47px scale gutter, 210px data area, 1px right rule.
             // Sample away from the 5px grid to measure the two graphs independently of its ink.
             for (group, (common, up, down)) in [(17,0,34), (17,34,0), (34,0,0), (0,0,68), (0,0,0), (0,51,0)].into_iter().enumerate() {
-                let x = 68 + group * 35;
+                let x = 53 + group * 35;
                 assert_eq!((rows(x, brown).len(), rows(x, orange).len(), rows(x, green).len()),
                     (2 * common, 2 * up, 2 * down), "wrong bar heights for group {group}");
             }
-            let top = rows(173, green)[0];
+            let top = rows(158, green)[0];
             if !dark {
-                for (dx, dy, expected) in [(0,2,[193,193,193]),(1,2,[255,255,255]),
-                    (0,24,[193,193,193]),(0,47,[193,193,193]),(1,68,[182,206,214]),
-                    (65,10,[210,225,230])] {
-                    let p = pixels[(top+dy)*1200 + 212+dx];
-                    assert_eq!([p.r,p.g,p.b], expected, "reference grid/border pixel {dx},{dy}");
+                for (dx, dy, expected) in [
+                    (0, 2, [193, 193, 193]),
+                    (1, 2, [255, 255, 255]),
+                    (0, 24, [193, 193, 193]),
+                    (0, 47, [193, 193, 193]),
+                    (1, 68, [182, 206, 214]),
+                    (65, 10, [210, 225, 230]),
+                ] {
+                    let p = pixels[(top + dy) * 1200 + 197 + dx];
+                    assert_eq!(
+                        [p.r, p.g, p.b],
+                        expected,
+                        "reference grid/border pixel {dx},{dy}"
+                    );
                 }
             }
             window.dispatch_event(WindowEvent::PointerMoved {
@@ -275,11 +284,15 @@ fn network_graph_renders_both_directions_at_reference_size_and_inspects_real_sam
         window.set_size(slint::PhysicalSize::new(2400, 1800));
         let mut retina = vec![slint::Rgb8Pixel::default(); 2400 * 1800];
         window.request_redraw();
-        window.draw_if_needed(|r| { r.render(&mut retina, 2400); });
-        let green_height = (0..1800).filter(|y| {
-            let p = retina[y * 2400 + 346];
-            [p.r,p.g,p.b] == [146,173,118]
-        }).count();
+        window.draw_if_needed(|r| {
+            r.render(&mut retina, 2400);
+        });
+        let green_height = (0..1800)
+            .filter(|y| {
+                let p = retina[y * 2400 + 316];
+                [p.r, p.g, p.b] == [146, 173, 118]
+            })
+            .count();
         assert_eq!(green_height, 2 * 68 * 2);
         window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.0 });
         window.set_size(slint::PhysicalSize::new(1200, 900));
@@ -323,6 +336,44 @@ fn network_graph_renders_both_directions_at_reference_size_and_inspects_real_sam
             let server = st.get_mut("server").unwrap();
             server.net = vec![("enp6s18".into(), (45.3 * 1048576.0) as u64, (47.3 * 1048576.0) as u64)];
             server.net_hist = demo;
+            server.host = "root@192.0.2.56".into();
+            server.uptime = Some(29 * 86400);
+            server.load = Some([0.87, 1.11, 1.1]);
+            server.cpu = 0.18;
+            server.mem_total_kib = 15_974 * 1024;
+            server.mem_used_kib = 3_789 * 1024;
+            server.swap_total_kib = 1_048_576;
+            server.procs = [
+                ("v2node-rs", 48.8, 938.1),
+                ("nginx", 19.3, 287.5),
+                ("v2node", 5.0, 96.7),
+                ("wireproxy", 4.3, 631.5),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(|(i, (name, cpu, mib))| ProcInfo {
+                pid: i as u32 + 1,
+                user: "root".into(),
+                command: name.into(),
+                cpu,
+                mem: mib / 159.74,
+                rss_kib: Some((mib * 1024.0) as u64),
+            })
+            .collect();
+            server.disks = [
+                ("/dev", 7987, 7987),
+                ("/run", 1638, 1638),
+                ("/", 7782, 19968),
+                ("/dev/shm", 7987, 7987),
+                ("/run/lock", 5, 5),
+                ("/boot/efi", 111, 124),
+                ("/var/lib/docker/rootfs/example", 7782, 19968),
+                ("/run/user/0", 1638, 1638),
+            ]
+            .into_iter()
+            .map(|(p, free, total)| (p.into(), free * 1048576, total * 1048576))
+            .collect();
+            slint::select_bundled_translation("zh").unwrap();
             drop(st);
             let mut snap = local.lock().unwrap();
             snap.net_tx_per_sec = (0.8 * 1048576.0) as u64;

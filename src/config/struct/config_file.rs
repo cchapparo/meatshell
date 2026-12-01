@@ -56,7 +56,7 @@ pub(crate) const DEFAULT_WALLPAPER_TRANSPARENCY: f32 = 0.15;
 pub(crate) const DEFAULT_WALLPAPER_OVERLAY: f32 = 1.0 - DEFAULT_WALLPAPER_TRANSPARENCY;
 
 pub(crate) fn default_sidebar_width() -> f32 {
-    220.0
+    272.0
 }
 pub(crate) fn default_sidebar_height() -> f32 {
     240.0

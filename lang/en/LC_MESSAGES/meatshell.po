@@ -861,3 +861,12 @@ msgstr "Total"
 
 msgid "Authentication failed. Please enter your password again."
 msgstr "Authentication failed. Please enter your password again."
+
+msgid "Connection status"
+msgstr "Connection status"
+
+msgid "Uptime"
+msgstr "Uptime"
+
+msgid "Load"
+msgstr "Load"

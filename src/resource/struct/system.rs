@@ -26,6 +26,8 @@ impl NetworkSample {
 /// Snapshot passed to the UI each tick.
 #[derive(Debug, Clone, Default)]
 pub struct SystemSnapshot {
+    pub uptime: Option<u64>,
+    pub load: Option<[f64; 3]>,
     pub cpu_percent: f32,
     pub mem_percent: f32,
     pub swap_percent: f32,
@@ -60,6 +62,8 @@ pub(crate) struct TabStatus {
     /// True for built-in local shell tabs (system:*). Those should show the
     /// local machine's resource panel, not the (empty) remote stats fields.
     pub(crate) is_local: bool,
+    pub(crate) uptime: Option<u64>,
+    pub(crate) load: Option<[f64; 3]>,
     pub(crate) cpu: f32,
     pub(crate) mem_used_kib: u64,
     pub(crate) mem_total_kib: u64,

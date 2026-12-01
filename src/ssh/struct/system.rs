@@ -6,6 +6,7 @@ pub struct ProcInfo {
     pub user: String,
     pub cpu: f32,
     pub mem: f32,
+    pub rss_kib: Option<u64>,
     pub command: String,
 }
 

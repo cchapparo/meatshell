@@ -2054,10 +2054,10 @@ async fn run_session(
     // differs across distros). Monitoring is best-effort, so even if this shell
     // is unusual and the reset finds nothing, only the sidebar stats are lost.
     // The `ps` section feeds the process monitor (#23): top-40 by CPU, columns
-    // pid/user/pcpu/pmem/args, each line clipped to 200 chars so a giant command
+    // pid/user/pcpu/pmem/rss/args, each line clipped to 200 chars so a giant command
     // line can't bloat the stream. A host whose `ps` lacks `--sort`/`-o` simply
     // yields nothing (2>/dev/null), degrading to an empty process list.
-    const MON_CMD: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do awk '/^cpu /{print}' /proc/stat; awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree|Buffers|Cached):/{print}' /proc/meminfo; cat /proc/net/dev; echo __DF__; df -kP 2>/dev/null; echo __MSTICK__; sleep 2; done\n";
+    const MON_CMD: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do awk '/^cpu /{print}' /proc/stat; awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree|Buffers|Cached):/{print}' /proc/meminfo; awk '{print \"UP_SECS=\" int($1)}' /proc/uptime; awk '{print \"LOAD_AVG=\" $1, $2, $3}' /proc/loadavg; cat /proc/net/dev; echo __DF__; df -kP 2>/dev/null; echo __MSTICK__; sleep 2; done\n";
     // Detailed system information is intentionally one-shot and last priority.
     // It includes commands such as lspci/hostname that may be slow on some hosts
     // and must never delay either the terminal or the lightweight sidebar sample.
@@ -2076,7 +2076,7 @@ async fn run_session(
     // Process sampling has its own channel. The broader resource command above
     // includes probes such as `df` which can block indefinitely on a stale NFS
     // mount; that must not leave dead PIDs frozen in the process window.
-    const PROC_CMD: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do echo __ME__; id -un 2>/dev/null; echo __PS__; ps -eo pid,user:32,pcpu,pmem,args --sort=-pcpu 2>/dev/null | head -n 41 | cut -c -200; ps -eo pid,user:32,pcpu,pmem,args --sort=-pmem 2>/dev/null | head -n 21 | cut -c -200; echo __PSTICK__; sleep 2; done\n";
+    const PROC_CMD: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do echo __ME__; id -un 2>/dev/null; echo __PS_RSS__; ps -eo pid,user:32,pcpu,pmem,rss,args --sort=-pcpu 2>/dev/null | head -n 41 | cut -c -200; ps -eo pid,user:32,pcpu,pmem,rss,args --sort=-pmem 2>/dev/null | head -n 21 | cut -c -200; echo __PSTICK__; sleep 2; done\n";
     let mut proc_channel: Option<Channel<Msg>> = None;
     let mut sys_channel: Option<Channel<Msg>> = None;
     let mut proc_buf = String::new();
@@ -2705,14 +2705,18 @@ fn parse_process_block(block: &str) -> (String, Vec<ProcInfo>) {
     let mut current_user = String::new();
     let mut procs = Vec::new();
     let mut seen_pids = std::collections::HashSet::new();
+    let mut has_rss = false;
     for line in block.lines().map(str::trim).filter(|line| !line.is_empty()) {
         match line {
             "__ME__" => section = Section::User,
-            "__PS__" => section = Section::Processes,
+            "__PS__" | "__PS_RSS__" => {
+                section = Section::Processes;
+                has_rss = line == "__PS_RSS__";
+            }
             _ => match section {
                 Section::User if current_user.is_empty() => current_user = line.to_string(),
                 Section::Processes if procs.len() < MAX_PROCESS_ENTRIES => {
-                    if let Some(process) = parse_ps_line(line) {
+                    if let Some(process) = parse_ps_line(line, has_rss) {
                         if seen_pids.insert(process.pid) {
                             procs.push(process);
                         }
@@ -2742,6 +2746,8 @@ fn parse_monitor_block(
     let mut have_cpu = false;
     let mut mem_total = 0u64;
     let mut mem_avail = 0u64;
+    let mut uptime = None;
+    let mut load = None;
     let mut mem_buffers = 0u64;
     let mut mem_cached = 0u64;
     let mut swap_total = 0u64;
@@ -2778,6 +2784,19 @@ fn parse_monitor_block(
     const MAX_MON_ENTRIES: usize = 64;
 
     for line in block.lines() {
+        if let Some(value) = line.strip_prefix("UP_SECS=") {
+            uptime = value.parse().ok();
+            continue;
+        }
+        if let Some(value) = line.strip_prefix("LOAD_AVG=") {
+            let mut values = value.split_whitespace().map(str::parse::<f64>);
+            if let (Some(Ok(one)), Some(Ok(five)), Some(Ok(fifteen))) =
+                (values.next(), values.next(), values.next())
+            {
+                load = Some([one, five, fifteen]);
+            }
+            continue;
+        }
         if line == "__DF__" {
             section = Section::Df;
             continue;
@@ -2810,7 +2829,7 @@ fn parse_monitor_block(
             }
             Section::Ps => {
                 if procs.len() < MAX_MON_ENTRIES {
-                    if let Some(p) = parse_ps_line(line) {
+                    if let Some(p) = parse_ps_line(line, false) {
                         procs.push(p);
                     }
                 }
@@ -2925,6 +2944,8 @@ fn parse_monitor_block(
     });
 
     Some(SessionEvent::ResourceStats {
+        uptime,
+        load,
         cpu_percent,
         mem_used_kib: mem_total.saturating_sub(mem_avail),
         mem_total_kib: mem_total,
@@ -3097,14 +3118,19 @@ fn build_system_details(
 
 /// Parse one `ps -eo pid,user,pcpu,pmem,args` line into a [`ProcInfo`]. The
 /// header row (`PID` is not numeric) and any malformed line yield `None`.
-/// `args` (everything past the four fixed columns) keeps internal spacing
+/// `args` (everything past the fixed columns, including RSS when sampled) keeps internal spacing
 /// collapsed — fine for a display-only command column.
-fn parse_ps_line(line: &str) -> Option<ProcInfo> {
+fn parse_ps_line(line: &str, has_rss: bool) -> Option<ProcInfo> {
     let mut it = line.split_whitespace();
     let pid: u32 = it.next()?.parse().ok()?;
     let user = it.next()?.to_string();
     let cpu: f32 = it.next()?.parse().ok()?;
     let mem: f32 = it.next()?.parse().ok()?;
+    let rss_kib = if has_rss {
+        Some(it.next()?.parse().ok()?)
+    } else {
+        None
+    };
     let command = it.collect::<Vec<_>>().join(" ");
     if command.is_empty() {
         return None;
@@ -3114,6 +3140,7 @@ fn parse_ps_line(line: &str) -> Option<ProcInfo> {
         user,
         cpu,
         mem,
+        rss_kib,
         command,
     })
 }
@@ -3946,13 +3973,19 @@ mod monitor_hardening_tests {
 
     #[test]
     fn lightweight_resource_sample_does_not_replace_system_details() {
-        let block = "cpu 1 2 3 4\nMemTotal: 1000 kB\nMemAvailable: 500 kB\n__DF__\n";
+        let block = "cpu 1 2 3 4\nMemTotal: 1000 kB\nMemAvailable: 500 kB\nUP_SECS=172805\nLOAD_AVG=0.25 1.12 3.40\n__DF__\n";
         let mut prev = None;
         let mut prev_net = HashMap::new();
         let mut at = Instant::now();
         let event = parse_monitor_block(block, &mut prev, &mut prev_net, &mut at).unwrap();
         match event {
-            super::SessionEvent::ResourceStats { sys, .. } => assert!(sys.is_none()),
+            super::SessionEvent::ResourceStats {
+                sys, load, uptime, ..
+            } => {
+                assert!(sys.is_none());
+                assert_eq!(uptime, Some(172805));
+                assert_eq!(load, Some([0.25, 1.12, 3.40]));
+            }
             other => panic!("unexpected event: {other:?}"),
         }
     }
@@ -3988,11 +4021,12 @@ mod monitor_hardening_tests {
     #[test]
     fn dedicated_process_block_reports_user_and_rows() {
         let (user, procs) = parse_process_block(
-            "__ME__\nalice\n__PS__\nPID USER %CPU %MEM COMMAND\n42 root 3.5 1.2 java -jar demo.jar\n",
+            "__ME__\nalice\n__PS_RSS__\nPID USER %CPU %MEM RSS COMMAND\n42 root 3.5 1.2 4242 java -jar demo.jar\n",
         );
         assert_eq!(user, "alice");
         assert_eq!(procs.len(), 1);
         assert_eq!(procs[0].pid, 42);
+        assert_eq!(procs[0].rss_kib, Some(4242));
         assert_eq!(procs[0].user, "root");
         assert_eq!(procs[0].command, "java -jar demo.jar");
     }

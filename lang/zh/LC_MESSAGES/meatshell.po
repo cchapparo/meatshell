@@ -885,3 +885,12 @@ msgstr "合计"
 
 msgid "Authentication failed. Please enter your password again."
 msgstr "认证失败，请重新输入密码。"
+
+msgid "Connection status"
+msgstr "连接状态"
+
+msgid "Uptime"
+msgstr "运行"
+
+msgid "Load"
+msgstr "负载"

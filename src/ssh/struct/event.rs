@@ -62,6 +62,8 @@ pub enum SessionEvent {
     /// Remote machine resource sample (from the monitor channel).
     /// Memory/swap are in KiB (as reported by /proc/meminfo).
     ResourceStats {
+        uptime: Option<u64>,
+        load: Option<[f64; 3]>,
         cpu_percent: f32,
         mem_used_kib: u64,
         mem_total_kib: u64,

@@ -484,6 +484,8 @@ export component AppWindow inherits Window {
     in property <string> connection-state: @tr("Not connected");
     in property <string> conn-host;             // clean IP/host for click-to-copy (#192)
     in property <int> conn-state;                       // 0 gray / 1 green / 2 yellow
+    in property <string> uptime-text;
+    in property <string> load-text;
     in property <string> resource-title: @tr("Local resources");    // @tr("Local resources") | @tr("Server resources")
     in property <float> cpu-percent;
     in property <float> mem-percent;
@@ -536,7 +538,7 @@ export component AppWindow inherits Window {
     // User-draggable size of the resource sidebar. width is used when docked
     // left/right, height when docked top/bottom. Seeded / persisted via the
     // persist-* callbacks (fired on drag end).
-    in-out property <length> sidebar-width: 220px;
+    in-out property <length> sidebar-width: 272px;
     in-out property <length> sidebar-height: 240px;
     property <bool> sidebar-dragging;            // splitter being dragged
     callback persist-sidebar-width(float /* logical px */);
@@ -1992,6 +1994,7 @@ export component AppWindow inherits Window {
                 conn-host: root.conn-host;
                 conn-state: root.conn-state;
                 resource-title: root.resource-title;
+                uptime-text: root.uptime-text; load-text: root.load-text;
                 cpu-percent: root.cpu-percent;
                 mem-percent: root.mem-percent;
                 swap-percent: root.swap-percent;
@@ -2710,6 +2713,7 @@ export component AppWindow inherits Window {
                     conn-host: root.conn-host;
                     conn-state: root.conn-state;
                     resource-title: root.resource-title;
+                    uptime-text: root.uptime-text; load-text: root.load-text;
                     cpu-percent: root.cpu-percent;
                     mem-percent: root.mem-percent;
                     swap-percent: root.swap-percent;

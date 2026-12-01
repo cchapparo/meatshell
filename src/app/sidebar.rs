@@ -249,6 +249,31 @@ pub(super) fn refresh_sidebar(
         statuses.lock().unwrap().get(&active).cloned()
     };
 
+    let local_metrics = status.as_ref().is_none_or(|s| s.is_local);
+    let remote = status.as_ref().filter(|s| s.state == 1 && !s.is_local);
+    let (uptime, load) = if local_metrics {
+        (snap.uptime, snap.load)
+    } else {
+        (remote.and_then(|s| s.uptime), remote.and_then(|s| s.load))
+    };
+    win.set_uptime_text(
+        uptime
+            .map(|s| {
+                if s >= 86400 {
+                    format!("{} {}", s / 86400, t("天", "d"))
+                } else {
+                    format!("{}h {}m", s / 3600, s / 60 % 60)
+                }
+            })
+            .unwrap_or_else(|| "—".into())
+            .into(),
+    );
+    win.set_load_text(
+        load.map(|[a, b, c]| format!("{a:.2}, {b:.2}, {c:.2}"))
+            .unwrap_or_else(|| "—".into())
+            .into(),
+    );
+
     match status {
         // Local shell tabs: keep the connection status line, but show the local
         // machine's resources (their TabStatus carries no remote CPU/mem stats).

@@ -161,6 +161,8 @@ pub(super) fn apply_session_event_to_window(
             }
         }
         SessionEvent::ResourceStats {
+            uptime,
+            load,
             cpu_percent,
             mem_used_kib,
             mem_total_kib,
@@ -173,6 +175,12 @@ pub(super) fn apply_session_event_to_window(
             sys,
         } => {
             if let Some(st) = statuses.lock().unwrap().get_mut(tab_id) {
+                if uptime.is_some() {
+                    st.uptime = uptime;
+                }
+                if load.is_some() {
+                    st.load = load;
+                }
                 st.cpu = cpu_percent;
                 st.mem_used_kib = mem_used_kib;
                 st.mem_total_kib = mem_total_kib;

@@ -177,19 +177,33 @@ fn sidebar_resource_rows_stay_compact_when_local_or_remote_panel_grows() {
                         let p = pixels[y * 1200 + x];
                         [p.r, p.g, p.b]
                     };
-                    let y = (0..200).find(|&y| rgb(51, y) == border).expect("CPU frame");
+                    // The disk table spans the same content column as the charts.
+                    if !dark {
+                        let disk_top = (200..height as usize)
+                            .find(|&y| rgb(12, y) == [220; 3] && rgb(255, y) == [220; 3])
+                            .expect("disk table with equal 12px side margins");
+                        for x in (0..12).chain(256..268) {
+                            assert_eq!(rgb(x, disk_top), [255; 3], "sidebar gutter at {x}");
+                        }
+                    }
+                    let y = (0..200).find(|&y| rgb(58, y) == border).expect("CPU frame");
                     let positions = [y, y + 25, y + 50];
-                    for (row, ink, filled) in [(y, cpu, 38), (y+25, memory, 51), (y+50, empty, 0)] {
+                    for (row, ink, fraction) in [
+                        (y, cpu, ui.get_cpu_percent()),
+                        (y + 25, memory, ui.get_mem_percent()),
+                        (y + 50, empty, ui.get_swap_percent()),
+                    ] {
+                        let filled = (200.0 * f64::from(fraction)).floor() as usize;
                         // Test across the track above the text baseline.
-                        let count = (49..261).filter(|&x| rgb(x, row + 1) == ink).count();
+                        let count = (56..254).filter(|&x| rgb(x, row + 1) == ink).count();
                         if filled == 0 {
-                            assert_eq!(count, 212, "zero swap should have an empty track");
+                            assert_eq!(count, 198, "zero swap should have an empty track");
                         } else {
                             assert_eq!(count, filled-1, "fill width should follow its fraction");
                         }
-                        assert_ne!(rgb(260, row), empty);
-                        assert_eq!(rgb(260, row + 17), empty);
-                        assert_eq!(rgb(260, row + 18), rgb(260, row), "19px square frame");
+                        assert_ne!(rgb(253, row), empty);
+                        assert_eq!(rgb(253, row + 17), empty);
+                        assert_eq!(rgb(253, row + 18), rgb(253, row), "19px square frame");
                     }
                     assert!(
                         positions[0] < 205,

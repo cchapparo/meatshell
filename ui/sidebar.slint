@@ -666,7 +666,7 @@ export component Sidebar inherits Rectangle {
         content-height: max(self.height, column.min-height);
         column := VerticalLayout {
             width: parent.width; height: parent.content-height;
-            padding-left: 5px; padding-right: 9px; padding-top: 3px; padding-bottom: 0px;
+            padding-left: 12px; padding-right: self.padding-left; padding-top: 3px; padding-bottom: 0px;
             spacing: 6px;
             StatusBlock {
                 conn-state: root.conn-state;
@@ -703,10 +703,7 @@ export component Sidebar inherits Rectangle {
                 select-net-iface(i) => { root.select-net-iface(i); }
             }
             Rectangle { height: 6px; }
-            Rectangle {
-                min-height: 85px; vertical-stretch: 1;
-                DiskBlock { x: -4px; width: parent.width + 4px; height: parent.height; disks: root.disks; }
-            }
+            DiskBlock { min-height: 85px; vertical-stretch: 1; disks: root.disks; }
         }
     }
 

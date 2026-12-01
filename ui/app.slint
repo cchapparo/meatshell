@@ -2705,7 +2705,9 @@ export component AppWindow inherits Window {
                 background: Theme.bg-panel;
 
                 if gp.kind == "sidebar" : Sidebar {
-                    width: parent.width;
+                    // Lay out inside the visible panel, beside its 4px resize handle.
+                    x: gp.edge == "right" ? 4px : 0px;
+                    width: parent.width - (gp.edge == "left" || gp.edge == "right" ? 4px : 0px);
                     height: parent.height;
                     lay-horizontal: gp.edge == "top" || gp.edge == "bottom";
                     dock-edge: gp.edge;

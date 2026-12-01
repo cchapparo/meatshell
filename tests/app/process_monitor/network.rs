@@ -241,14 +241,14 @@ fn network_graph_renders_both_directions_at_reference_size_and_inspects_real_sam
                     .collect()
             };
             let brown = if dark { [183,155,112] } else { [189,176,137] };
-            // 258px graph, 47px scale gutter, 210px data area, 1px right rule.
+            // 244px graph, 47px scale gutter, 196px data area, 1px right rule.
             // Sample away from the 5px grid to measure the two graphs independently of its ink.
             for (group, (common, up, down)) in [(17,0,34), (17,34,0), (34,0,0), (0,0,68), (0,0,0), (0,51,0)].into_iter().enumerate() {
-                let x = 53 + group * 35;
+                let x = [60, 95, 130, 160, 195, 230][group];
                 assert_eq!((rows(x, brown).len(), rows(x, orange).len(), rows(x, green).len()),
                     (2 * common, 2 * up, 2 * down), "wrong bar heights for group {group}");
             }
-            let top = rows(158, green)[0];
+            let top = rows(160, green)[0];
             if !dark {
                 for (dx, dy, expected) in [
                     (0, 2, [193, 193, 193]),
@@ -256,9 +256,9 @@ fn network_graph_renders_both_directions_at_reference_size_and_inspects_real_sam
                     (0, 24, [193, 193, 193]),
                     (0, 47, [193, 193, 193]),
                     (1, 68, [182, 206, 214]),
-                    (65, 10, [210, 225, 230]),
+                    (56, 10, [210, 225, 230]),
                 ] {
-                    let p = pixels[(top + dy) * 1200 + 197 + dx];
+                    let p = pixels[(top + dy) * 1200 + 199 + dx];
                     assert_eq!(
                         [p.r, p.g, p.b],
                         expected,
@@ -289,7 +289,7 @@ fn network_graph_renders_both_directions_at_reference_size_and_inspects_real_sam
         });
         let green_height = (0..1800)
             .filter(|y| {
-                let p = retina[y * 2400 + 316];
+                let p = retina[y * 2400 + 320];
                 [p.r, p.g, p.b] == [146, 173, 118]
             })
             .count();

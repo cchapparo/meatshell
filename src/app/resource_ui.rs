@@ -17,11 +17,11 @@ pub(super) fn record_network_history(st: &mut TabStatus) {
     push_ring(&mut st.net_hist, NetworkSample::new(rx, tx));
 }
 
-/// Normalize both segments against the same total peak, preserving their ratio.
+/// Scale both directions to the highest individual rate in the visible history.
 pub(super) fn network_model(buf: &[NetworkSample]) -> crate::ui::NetworkHistory {
     let peak = buf
         .iter()
-        .map(|s| s.rx as f64 + s.tx as f64)
+        .map(|s| s.rx.max(s.tx) as f64)
         .fold(1.0_f64, f64::max);
     let mut unit = 0;
     let mut divisor = 1.0;

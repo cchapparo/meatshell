@@ -78,7 +78,7 @@ fn network_history_preserves_direction_ratio_time_and_zero_samples() {
     .points;
     let p = huge.row_data(0).unwrap();
     assert_eq!(p.download, p.upload);
-    assert!(p.download + p.upload <= 1.0);
+    assert!(p.download.max(p.upload) <= 1.0);
     let mut ring = vec![];
     for i in 0..NET_HISTORY_LEN + 2 {
         push_ring(
@@ -95,7 +95,7 @@ fn network_history_preserves_direction_ratio_time_and_zero_samples() {
     let model = network_model(&ring).points;
     assert!(model.iter().all(|p| p.upload.is_finite()
         && p.download.is_finite()
-        && (p.upload + p.download) <= 1.000001));
+        && p.upload.max(p.download) <= 1.0));
     let demo = network_model(&[NetworkSample {
         tx: (38.1 * 1048576.0) as u64,
         rx: (30.6 * 1048576.0) as u64,
@@ -107,11 +107,11 @@ fn network_history_preserves_direction_ratio_time_and_zero_samples() {
             demo.middle.as_str(),
             demo.unit.as_str()
         ),
-        ("75", "37.5", "MB/s")
+        ("50", "25", "MB/s")
     );
     let point = demo.points.row_data(0).unwrap();
-    assert!((point.upload * 75.0 - 38.1).abs() < 0.0001);
-    assert!((point.download * 75.0 - 30.6).abs() < 0.0001);
+    assert!((point.upload * 50.0 - 38.1).abs() < 0.0001);
+    assert!((point.download * 50.0 - 30.6).abs() < 0.0001);
     for cadence in [1, 2, 5] {
         let input: Vec<_> = (0..60)
             .map(|i| NetworkSample {
@@ -154,11 +154,13 @@ fn network_graph_renders_both_directions_at_48px_and_inspects_real_samples() {
         ])));
         ui.set_active_tab_id("server".into());
         let at = chrono::Local::now();
+        // Ten samples per case: download leads, upload leads, equal, download only,
+        // idle, upload only. Both plots use the same fixture.
+        let rates = [(375, 125), (125, 375), (250, 250), (500, 0), (0, 0), (0, 375)];
         let samples: Vec<_> = (0..NET_HISTORY_LEN)
-            .map(|i| NetworkSample {
-                rx: if i < NET_HISTORY_LEN / 2 { 375 } else { 125 },
-                tx: if i < NET_HISTORY_LEN / 2 { 125 } else { 375 },
-                at: Some(at - chrono::Duration::seconds((NET_HISTORY_LEN - 1 - i) as i64)),
+            .map(|i| {
+                let (rx, tx) = rates[i / 10];
+                NetworkSample { rx, tx, at: Some(at - chrono::Duration::seconds((NET_HISTORY_LEN - 1 - i) as i64)) }
             })
             .collect();
         let local = Arc::new(Mutex::new(crate::resource::SystemSnapshot {
@@ -238,15 +240,15 @@ fn network_graph_renders_both_directions_at_48px_and_inspects_real_samples() {
                     })
                     .collect()
             };
-            let orange_left = rows(90, orange);
-            let green_left = rows(90, green);
-            let orange_right = rows(240, orange);
-            let green_right = rows(240, green);
-            assert_eq!(orange_left.len(), 24, "two plots, upload 1/4 of 48px each");
-            assert_eq!(green_left.len(), 72, "download 3/4 of each plot");
-            assert_eq!(orange_right.len(), 72);
-            assert_eq!(green_right.len(), 24);
-            let top = orange_left[0];
+            let brown = if dark { [183,155,112] } else { [200,174,132] };
+            // Count pixels in both 48px graphs. Each tuple is (overlap, upload excess, download excess).
+            for (group, (common, up, down)) in [(12,0,24), (12,24,0), (24,0,0), (0,0,48), (0,0,0), (0,36,0)].into_iter().enumerate() {
+                let x = 52 + ((group * 10 + 5) as f64 * 249.0 / 60.0).round() as usize;
+                assert_eq!((rows(x, brown).len(), rows(x, orange).len(), rows(x, green).len()),
+                    (2 * common, 2 * up, 2 * down), "wrong bar heights for group {group}");
+            }
+            let top = rows(52 + (35.0_f64 * 249.0 / 60.0).round() as usize, green)[0];
+            assert_eq!(rows(52, brown).first().copied(), Some(top + 36));
             let speed_ink = if dark { [239,176,140] } else { [170,75,24] };
             let last_speed_row = (top.saturating_sub(40)..top).filter(|y| {
                 (20..150).any(|x| {
@@ -260,18 +262,14 @@ fn network_graph_renders_both_directions_at_48px_and_inspects_real_samples() {
             let background = if dark { [27,29,35] } else { [245,245,247] };
             for i in 0..NET_HISTORY_LEN {
                 let edge = (51.0 + ((i + 1) as f64 * 249.0 / NET_HISTORY_LEN as f64).round()) as usize - 1;
-                let pixel = pixels[(top + 6) * 1200 + edge];
-                for (value, (color, bg)) in [pixel.r,pixel.g,pixel.b].into_iter().zip(orange.into_iter().zip(background)) {
+                let color = [brown, brown, brown, green, background, orange][i / 10];
+                let pixel = pixels[(top + 42) * 1200 + edge];
+                for (value, (color, bg)) in [pixel.r,pixel.g,pixel.b].into_iter().zip(color.into_iter().zip(background)) {
                     let expected = color as f32 * 0.4 + bg as f32 * 0.6;
                     assert!((value as f32 - expected).abs() <= 2.0,
                         "separator {i} must retain 0.6px visual coverage, got {value}, expected {expected}");
                 }
             }
-            assert_eq!(
-                green_left[0],
-                top + 12,
-                "segments must meet without overlap or gap"
-            );
             window.dispatch_event(WindowEvent::PointerMoved {
                 position: slint::LogicalPosition::new(90.0, top as f32 + 30.0),
             });
@@ -296,15 +294,19 @@ fn network_graph_renders_both_directions_at_48px_and_inspects_real_samples() {
             window.request_redraw();
             window.draw_if_needed(|r| { r.render(&mut retina, 2400); });
         }
+        let green = [146,173,118];
+        let brown = [183,155,112];
         let orange = [217,155,118];
+        let bg = [27,29,35];
         let top = (0..1800).find(|y| {
-            let p = retina[y * 2400 + 180]; [p.r,p.g,p.b] == orange
-        }).expect("Retina graph must render the upload segment");
+            let p = retina[y * 2400 + 394]; [p.r,p.g,p.b] == green
+        }).expect("Retina graph must render the download-only bar");
         for i in 0..NET_HISTORY_LEN {
             let end = (51.0 + ((i + 1) as f64 * 249.0 / NET_HISTORY_LEN as f64).round()) as usize * 2;
             for x in [end - 2, end - 1] {
-                let p = retina[(top + 12) * 2400 + x];
-                for (value, (color, bg)) in [p.r,p.g,p.b].into_iter().zip(orange.into_iter().zip([27,29,35])) {
+                let color = [brown, brown, brown, green, bg, orange][i / 10];
+                let p = retina[(top + 84) * 2400 + x];
+                for (value, (color, bg)) in [p.r,p.g,p.b].into_iter().zip(color.into_iter().zip(bg)) {
                     let expected = color as f32 * 0.4 + bg as f32 * 0.6;
                     assert!((value as f32 - expected).abs() <= 2.0, "Retina separator {i} lost its fractional coverage");
                 }

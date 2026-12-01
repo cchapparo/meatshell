@@ -272,7 +272,7 @@ async fn run_local(
 
     while let Some(cmd) = commands.recv().await {
         match cmd {
-            SessionCommand::RawInput(bytes) => {
+            SessionCommand::RawInput(bytes) | SessionCommand::TerminalReply(bytes) => {
                 tracing::debug!("local pty write len={} bytes", bytes.len());
                 let mut guard = writer.lock().unwrap();
                 if guard.write_all(&bytes).and_then(|_| guard.flush()).is_err() {

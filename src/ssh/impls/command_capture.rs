@@ -168,6 +168,23 @@ mod tests {
     }
 
     #[test]
+    fn shell_probe_finds_a_split_marker_after_a_long_login_banner() {
+        use super::super::{feed_prompt_probe, PromptShell};
+        let banner = "登录提示".repeat(1_000);
+        let marker = b"__MEATSHELL_SHELL__:bash";
+        for split in 0..marker.len() {
+            let mut pending = String::new();
+            assert_eq!(feed_prompt_probe(&mut pending, banner.as_bytes()), None);
+            assert!(pending.len() < marker.len() + 1);
+            assert_eq!(feed_prompt_probe(&mut pending, &marker[..split]), None);
+            assert_eq!(
+                feed_prompt_probe(&mut pending, &marker[split..]),
+                Some(Some(PromptShell::Bash))
+            );
+        }
+    }
+
+    #[test]
     fn each_shell_setup_fits_the_macos_canonical_tty_line() {
         use super::super::{PromptShell, PROMPT_SETUP_PREFIX};
         for shell in [PromptShell::Bash, PromptShell::Zsh] {
@@ -246,5 +263,91 @@ mod tests {
             parser.feed("\\ok\x1b]697;real\x07"),
             ("ok".into(), vec!["real".into()])
         );
+    }
+}
+
+#[cfg(test)]
+mod probe_tests {
+    use super::super::{remote_supports_prompt_setup, PromptShell, PROMPT_SHELL_PROBE};
+    use async_trait::async_trait;
+    use russh::{client, server, Channel, ChannelId, CryptoVec};
+    use ssh_key::{PrivateKey, PublicKey};
+    use std::{sync::Arc, time::Duration};
+
+    struct ProbeServer;
+    #[async_trait]
+    impl server::Handler for ProbeServer {
+        type Error = russh::Error;
+
+        async fn auth_none(&mut self, _: &str) -> Result<server::Auth, Self::Error> {
+            Ok(server::Auth::Accept)
+        }
+
+        async fn channel_open_session(
+            &mut self,
+            _: Channel<server::Msg>,
+            _: &mut server::Session,
+        ) -> Result<bool, Self::Error> {
+            Ok(true)
+        }
+
+        async fn exec_request(
+            &mut self,
+            id: ChannelId,
+            command: &[u8],
+            session: &mut server::Session,
+        ) -> Result<(), Self::Error> {
+            assert_eq!(command, PROMPT_SHELL_PROBE);
+            session.channel_success(id)?;
+            session.data(id, vec![b'x'; 1024].into())?;
+            let handle = session.handle();
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(1100)).await;
+                handle
+                    .data(id, CryptoVec::from_slice(b"\n__MEATSHELL_SHELL__:bash\n"))
+                    .await
+                    .unwrap();
+                // Intentionally omit CHANNEL_CLOSE: a valid result must survive
+                // the client's bounded wait for the probe channel to drain.
+            });
+            Ok(())
+        }
+    }
+
+    struct ProbeClient(PublicKey);
+    #[async_trait]
+    impl client::Handler for ProbeClient {
+        type Error = russh::Error;
+        async fn check_server_key(&mut self, key: &PublicKey) -> Result<bool, Self::Error> {
+            Ok(key == &self.0)
+        }
+    }
+
+    #[tokio::test]
+    async fn ssh_probe_keeps_a_delayed_shell_marker_even_without_a_prompt_channel_close() {
+        let key = PrivateKey::random(&mut rand::rngs::OsRng, ssh_key::Algorithm::Ed25519).unwrap();
+        let client = ProbeClient(key.public_key().clone());
+        let config = Arc::new(server::Config {
+            keys: vec![key],
+            ..Default::default()
+        });
+        let (client_io, server_io) = tokio::io::duplex(65536);
+        let server_task = tokio::spawn(async move {
+            server::run_stream(config, server_io, ProbeServer)
+                .await
+                .unwrap()
+                .await
+        });
+        let mut handle =
+            client::connect_stream(Arc::new(client::Config::default()), client_io, client)
+                .await
+                .unwrap();
+        assert!(handle.authenticate_none("test").await.unwrap());
+        assert_eq!(
+            remote_supports_prompt_setup(&handle).await,
+            Some(PromptShell::Bash)
+        );
+        drop(handle);
+        server_task.abort();
     }
 }

@@ -386,49 +386,51 @@ fn prompt_setup_supported(probe_output: &str) -> Option<Option<PromptShell>> {
     }
 }
 
+/// Retain only the suffix needed to recognize a marker split across SSH packets.
+/// A login banner may be much longer than the marker and arrive on its own.
+fn feed_prompt_probe(pending: &mut String, data: &[u8]) -> Option<Option<PromptShell>> {
+    pending.push_str(&String::from_utf8_lossy(data));
+    let detected = prompt_setup_supported(pending);
+    let mut cut = pending.len().saturating_sub("__MEATSHELL_SHELL__:other".len() - 1);
+    while !pending.is_char_boundary(cut) {
+        cut += 1;
+    }
+    pending.drain(..cut);
+    detected
+}
+
 /// Probe the login shell through a separate exec channel so unsupported shells
 /// never see the long interactive prompt-integration command. In particular,
 /// BusyBox ash (used by OpenWrt) ignores `PROMPT_COMMAND`; injecting into its
 /// line editor only risks a visible partial command or continuation prompt.
-async fn remote_supports_prompt_setup(handle: &Handle<ClientHandler>) -> Option<PromptShell> {
+async fn remote_supports_prompt_setup<H: Handler>(handle: &Handle<H>) -> Option<PromptShell> {
+    let mut detected = None;
     let probe = async {
         let mut channel = handle.channel_open_session().await.ok()?;
         channel.exec(true, PROMPT_SHELL_PROBE).await.ok()?;
         let _ = channel.eof().await;
 
-        let mut output = String::new();
-        let mut supported: Option<Option<PromptShell>> = None;
-        // Drain the channel fully, including the server's CHANNEL_CLOSE. Do not
-        // return as soon as the marker is seen (the old code dropped the Channel
-        // mid-flight) and do not just send `channel.close()` without awaiting the
-        // peer's confirmation: some servers reuse channel IDs aggressively and
-        // will tear down the *next* channel (the interactive shell) if it is
-        // opened while this one is still being torn down. Draining to Close
-        // serializes the teardown and avoids that race.
+        let mut pending = String::new();
+        // Drain through CHANNEL_CLOSE before opening the PTY on strict servers.
         while let Some(message) = channel.wait().await {
             match message {
-                ChannelMsg::Data { data } | ChannelMsg::ExtendedData { data, .. } => {
-                    if supported.is_none() {
-                        output.push_str(&String::from_utf8_lossy(&data));
-                        if let Some(s) = prompt_setup_supported(&output) {
-                            supported = Some(s);
-                        } else if output.len() > 256 {
-                            supported = Some(None);
-                        }
-                    }
+                ChannelMsg::Data { data } if detected.is_none() => {
+                    detected = feed_prompt_probe(&mut pending, &data);
                 }
                 ChannelMsg::Close => break,
                 _ => {}
             }
         }
-        supported
+        Some(())
     };
 
-    tokio::time::timeout(std::time::Duration::from_millis(1000), probe)
-        .await
-        .ok()
-        .flatten()
-        .flatten()
+    // This covers opening the channel, exec, the remote login scripts and close.
+    // The close can be delayed even after the shell has identified itself.
+    let outcome = tokio::time::timeout(std::time::Duration::from_secs(5), probe).await;
+    if detected.is_none() {
+        tracing::warn!(timed_out = outcome.is_err(), "SSH shell probe returned no shell marker; terminal command history integration is unavailable");
+    }
+    detected.flatten()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2228,6 +2230,14 @@ async fn run_session(
             }
             cmd = commands.recv() => {
                 match cmd {
+                    Some(SessionCommand::TerminalReply(bytes)) => {
+                        // DSR/DA/CPR replies can be batched. They never start an
+                        // edited command line, and must not suspend hook installation.
+                        if let Err(err) = channel.data(&bytes[..]).await {
+                            let _ = events.send(SessionEvent::Closed(format!("{}: {err}", t("写入失败", "write failed"))));
+                            break;
+                        }
+                    }
                     Some(SessionCommand::RawInput(bytes)) => {
                         // Only log the byte count — never the bytes themselves,
                         // which are raw keystrokes and may contain passwords (#15).

@@ -312,7 +312,7 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
                             let reply =
                                 ingest_terminal_output(&rt.bufs, &tab_id_pump, chunk.as_bytes());
                             if !reply.is_empty() {
-                                let _ = terminal_reply_tx.send(SessionCommand::RawInput(reply));
+                                let _ = terminal_reply_tx.send(SessionCommand::TerminalReply(reply));
                             }
                             remaining_output_bytes =
                                 remaining_output_bytes.saturating_sub(chunk_len);

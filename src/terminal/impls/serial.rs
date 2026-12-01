@@ -189,7 +189,7 @@ async fn run_serial(
     // --- Command pump -------------------------------------------------------
     while let Some(cmd) = commands.recv().await {
         match cmd {
-            SessionCommand::RawInput(bytes) => {
+            SessionCommand::RawInput(bytes) | SessionCommand::TerminalReply(bytes) => {
                 // Never log keystroke bytes — they can be passwords (#15).
                 tracing::debug!("serial write len={} bytes", bytes.len());
                 let bytes = encoder.encode(&bytes);

@@ -326,7 +326,7 @@ async fn run_telnet(
         tokio::select! {
             cmd = commands.recv() => {
                 match cmd {
-                    Some(SessionCommand::RawInput(bytes)) => {
+                    Some(SessionCommand::RawInput(bytes) | SessionCommand::TerminalReply(bytes)) => {
                         // Never log keystroke bytes — they can be passwords (#15).
                         tracing::debug!("telnet write len={} bytes", bytes.len());
                         let out = wire_input(&encoder, &bytes);

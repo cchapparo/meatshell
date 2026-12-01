@@ -203,9 +203,7 @@ pub(super) fn wire_session_callbacks(
             w.set_dialog_name("".into());
             w.set_dialog_host("".into());
             w.set_dialog_port("22".into());
-            // No default username (#110): leaving it blank makes the connect-time
-            // prompt ask for it, Xshell-style.
-            w.set_dialog_user("".into());
+            w.set_dialog_user("root".into());
             w.set_dialog_auth("password".into());
             w.set_dialog_password("".into());
             w.set_dialog_key_path("".into());

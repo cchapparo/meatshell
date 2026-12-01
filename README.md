@@ -85,6 +85,7 @@ open /Applications/meatshell.app
 - [x] FinalShell 风格 UI，深色 / 浅色 / 跟随系统主题
   - 在“界面设置 → 壁纸与主题 → 终端外观”中选择“深色”，即可使用浅色运行状态、侧边栏和工具栏搭配深色终端；也支持“浅色”或“跟随界面”，设置自动保存并立即应用于已打开的终端。
 - [x] 本机 + 远端资源监控（CPU / 内存 / 交换 / 网络 / 磁盘）
+  - 资源指标采用上方数值、下方细横条的布局；远端连接时，在网络图上方显示四行进程排行，点击内存 / CPU 表头即可切换排序。排行复用已有进程监控采样，同时采集 CPU 和内存高占用进程；断开或切换至本机时清除远端排行。侧栏样式移植自 [caojunee/meatshell 的 c4cfa33](https://github.com/caojunee/meatshell/commit/c4cfa337caac86f5a2e89ce574d7b89cc7384c23)。
 - [x] 远端进程监控（按 CPU 排序、PID 复制与权限确认后结束进程）
 - [x] 完整 VT/ANSI 终端模拟（btop / htop / vim 全屏正常渲染）
 - [x] 彩色 emoji（支持肤色、旗帜及 ZWJ 组合序列）

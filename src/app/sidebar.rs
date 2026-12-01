@@ -8,9 +8,31 @@ pub(super) fn sidebar_updates_visible(win: &AppWindow) -> bool {
     dynamic_sidebar_visible(win.get_dynamic_ui_active(), win.get_sidebar_collapsed())
 }
 
+/// Keep the sidebar's four-row summary separate from the detached full table.
+pub(super) fn refresh_top_processes(win: &AppWindow, statuses: &TabStatuses) {
+    let active = win.get_active_tab_id().to_string();
+    let rows = statuses
+        .lock()
+        .unwrap()
+        .get(&active)
+        .filter(|status| status.state == 1 && !status.is_local)
+        .map(|status| {
+            top_process_rows(
+                &status.procs,
+                &status.user,
+                &active,
+                win.get_top_proc_sort().as_str(),
+            )
+        })
+        .unwrap_or_default();
+    win.set_top_procs(ModelRc::new(VecModel::from(rows)));
+}
+
 pub(super) fn refresh_process_model(win: &AppWindow, statuses: &TabStatuses) {
-    // The detached process window can be focused while the main window is not,
-    // so its own open state—not main-window activity—controls live updates.
+    if sidebar_updates_visible(win) {
+        refresh_top_processes(win, statuses);
+    }
+    // The detached window may remain visible while the main window is inactive.
     if !win.get_process_window_open() {
         return;
     }
@@ -19,7 +41,7 @@ pub(super) fn refresh_process_model(win: &AppWindow, statuses: &TabStatuses) {
         .lock()
         .unwrap()
         .get(&active)
-        .filter(|status| status.state == 1)
+        .filter(|status| status.state == 1 && !status.is_local)
         .map(|status| proc_rows(&status.procs, &status.user, &active))
         .unwrap_or_default();
     if let Some(model) = win
@@ -50,6 +72,7 @@ pub(super) fn refresh_sidebar(
     local: &LocalSnap,
     local_net_hist: &NetHist,
 ) {
+    refresh_top_processes(win, statuses);
     let pct = |used: u64, total: u64| -> f32 {
         if total > 0 {
             used as f32 / total as f32
@@ -369,6 +392,8 @@ pub(super) fn wire_sidebar_refresh_and_theme(
         });
     }
 
+    wire_top_process_sort(window, tab_statuses.clone());
+
     // Switch UI language at runtime.  Static `@tr(...)` text updates live via
     // select_bundled_translation; we additionally refresh the Rust-driven
     // dynamic strings (sidebar status + the welcome tab title).
@@ -438,4 +463,18 @@ pub(super) fn wire_sidebar_refresh_and_theme(
             registry.broadcast_config_changed();
         });
     }
+}
+
+/// Re-sort the latest sample immediately when either sidebar header is clicked.
+pub(super) fn wire_top_process_sort(window: &AppWindow, statuses: TabStatuses) {
+    let weak = window.as_weak();
+    window.on_sort_top_procs(move |key| {
+        if !matches!(key.as_str(), "cpu" | "mem") {
+            return;
+        }
+        if let Some(win) = weak.upgrade() {
+            win.set_top_proc_sort(key);
+            refresh_top_processes(&win, &statuses);
+        }
+    });
 }

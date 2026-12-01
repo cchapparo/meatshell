@@ -67,9 +67,56 @@ pub(super) fn proc_rows(procs: &[ProcInfo], current_user: &str, tab_id: &str) ->
             mem: format!("{:.1}", p.mem).into(),
             command: p.command.clone().into(),
             cpu_frac: (p.cpu / 100.0).clamp(0.0, 1.0),
+            mem_frac: (p.mem / 100.0).clamp(0.0, 1.0),
             own_process: !process_needs_root(current_user, &p.user),
         })
         .collect()
+}
+
+/// Rank raw percentages before clamping bars: a multi-core process may use
+/// more than 100% CPU and must still sort ahead of a 100% process.
+pub(super) fn top_process_rows(
+    procs: &[ProcInfo],
+    current_user: &str,
+    tab_id: &str,
+    sort: &str,
+) -> Vec<ProcRow> {
+    let value = |p: &ProcInfo| {
+        let n = if sort == "mem" { p.mem } else { p.cpu };
+        if n.is_finite() {
+            n.max(0.0)
+        } else {
+            0.0
+        }
+    };
+    let mut ranked = procs.to_vec();
+    ranked.sort_by(|a, b| value(b).total_cmp(&value(a)).then(a.pid.cmp(&b.pid)));
+    ranked.truncate(4);
+    let max_cpu = ranked
+        .iter()
+        .map(|p| p.cpu)
+        .filter(|n| n.is_finite())
+        .fold(0.0_f32, f32::max);
+    let max_mem = ranked
+        .iter()
+        .map(|p| p.mem)
+        .filter(|n| n.is_finite())
+        .fold(0.0_f32, f32::max);
+    let mut rows = proc_rows(&ranked, current_user, tab_id);
+    for (row, process) in rows.iter_mut().zip(&ranked) {
+        let fraction = |n: f32, max: f32| {
+            if max > 0.0 && n.is_finite() {
+                (n / max).clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        };
+        row.cpu_frac = fraction(process.cpu, max_cpu);
+        row.mem_frac = fraction(process.mem, max_mem);
+        let first = process.command.split_whitespace().next().unwrap_or("");
+        row.command = first.rsplit('/').next().unwrap_or(first).into();
+    }
+    rows
 }
 
 #[cfg(test)]

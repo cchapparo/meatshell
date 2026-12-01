@@ -618,6 +618,9 @@ export component AppWindow inherits Window {
     callback open-processes();
     in-out property <bool> process-window-open: false;
     in property <bool> proc-available;       // a live remote session is active
+    in property <[ProcRow]> top-procs;
+    in property <string> top-proc-sort: "cpu";
+    callback sort-top-procs(string);
     in property <[ProcRow]> proc-list;       // top remote processes by CPU
     callback open-system-info();
     in-out property <bool> system-info-window-open: false;
@@ -1998,6 +2001,9 @@ export component AppWindow inherits Window {
                 disks: root.disks;
                 system-info-available: root.system-info-available;
                 proc-available: root.proc-available;
+                top-procs: root.top-procs;
+                top-proc-sort: root.top-proc-sort;
+                sort-top-procs(k) => { root.sort-top-procs(k); }
                 app-version: root.app-version;
                 select-net-iface(i) => { root.select-net-iface(i); }
                 show-system-info() => { root.open-system-info(); }
@@ -2711,6 +2717,9 @@ export component AppWindow inherits Window {
                     disks: root.disks;
                     system-info-available: root.system-info-available;
                     proc-available: root.proc-available;
+                    top-procs: root.top-procs;
+                    top-proc-sort: root.top-proc-sort;
+                    sort-top-procs(k) => { root.sort-top-procs(k); }
                     app-version: root.app-version;
                     select-net-iface(i) => { root.select-net-iface(i); }
                     show-system-info() => { root.open-system-info(); }

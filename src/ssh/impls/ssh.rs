@@ -1910,7 +1910,7 @@ async fn run_session(
     // Process sampling has its own channel. The broader resource command above
     // includes probes such as `df` which can block indefinitely on a stale NFS
     // mount; that must not leave dead PIDs frozen in the process window.
-    const PROC_CMD: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do echo __ME__; id -un 2>/dev/null; echo __PS__; ps -eo pid,user:32,pcpu,pmem,args --sort=-pcpu 2>/dev/null | head -n 41 | cut -c -200; echo __PSTICK__; sleep 2; done\n";
+    const PROC_CMD: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do echo __ME__; id -un 2>/dev/null; echo __PS__; ps -eo pid,user:32,pcpu,pmem,args --sort=-pcpu 2>/dev/null | head -n 41 | cut -c -200; ps -eo pid,user:32,pcpu,pmem,args --sort=-pmem 2>/dev/null | head -n 21 | cut -c -200; echo __PSTICK__; sleep 2; done\n";
     let mut proc_channel: Option<Channel<Msg>> = None;
     let mut sys_channel: Option<Channel<Msg>> = None;
     let mut proc_buf = String::new();
@@ -2541,6 +2541,7 @@ fn parse_process_block(block: &str) -> (String, Vec<ProcInfo>) {
     let mut section = Section::None;
     let mut current_user = String::new();
     let mut procs = Vec::new();
+    let mut seen_pids = std::collections::HashSet::new();
     for line in block.lines().map(str::trim).filter(|line| !line.is_empty()) {
         match line {
             "__ME__" => section = Section::User,
@@ -2549,7 +2550,9 @@ fn parse_process_block(block: &str) -> (String, Vec<ProcInfo>) {
                 Section::User if current_user.is_empty() => current_user = line.to_string(),
                 Section::Processes if procs.len() < MAX_PROCESS_ENTRIES => {
                     if let Some(process) = parse_ps_line(line) {
-                        procs.push(process);
+                        if seen_pids.insert(process.pid) {
+                            procs.push(process);
+                        }
                     }
                 }
                 _ => {}
@@ -3809,6 +3812,15 @@ mod monitor_hardening_tests {
             }
             other => panic!("unexpected event: {other:?}"),
         }
+    }
+
+    #[test]
+    fn process_sample_combines_cpu_and_memory_rankings_without_duplicate_pids() {
+        let (_, procs) = parse_process_block(
+            "__ME__\nroot\n__PS__\nPID USER %CPU %MEM COMMAND\n1 root 90.0 0.1 cpu-hog\n2 root 1.0 0.2 shared\nPID USER %CPU %MEM COMMAND\n3 root 0.1 80.0 memory-hog\n2 root 1.0 0.2 shared\n");
+        assert_eq!(procs.iter().map(|p| p.pid).collect::<Vec<_>>(), vec![1, 2, 3]);
+        let block = format!("__PS__\n{}", (1..=100).map(|pid| format!("{pid} root 1.0 1.0 proc\n")).collect::<String>());
+        assert_eq!(parse_process_block(&block).1.len(), 64);
     }
 
     #[test]

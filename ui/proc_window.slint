@@ -20,6 +20,7 @@ export struct ProcRow {
     mem: string,       // "4.5"
     command: string,   // truncated args
     cpu-frac: float,   // 0.0..1.0, drives the row load bar
+    mem-frac: float,   // memory fraction; sidebar scales its own copy for the mini bars
     own-process: bool, // may terminate without root authentication
 }
 

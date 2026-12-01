@@ -78,6 +78,8 @@ open /Applications/meatshell.app
 
 > 从源码构建见下方 [运行](#运行)。
 
+本机编译并生成 ZIP / DMG 可运行 `python3 scripts/build-macos.py --dmg`，默认覆盖输出到 `~/Downloads/MeatShell-Local/`，详见 [macOS 本地构建说明](docs/build-macos.md)。
+
 ## 功能
 
 ### 已实现

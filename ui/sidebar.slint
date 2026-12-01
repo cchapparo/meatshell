@@ -25,6 +25,7 @@ component StatRow inherits VerticalLayout {
     // Keep the row at its natural height; otherwise the toolbar's stretch
     // distributes slack space inside the row and pushes the bar away.
     vertical-stretch: 0;
+    alignment: start;
 
     HorizontalLayout {
         spacing: 8px;
@@ -201,6 +202,7 @@ component NetGraph inherits VerticalLayout {
 // Status header — also the drag handle (a grip TouchArea behind the texts) and
 // home of the collapse button, so collapsing follows the panel to any edge.
 component StatusBlock inherits Rectangle {
+    vertical-stretch: 0;
     in property <int> conn-state;
     in property <string> connection-state;
     in property <string> conn-host;        // clean IP/host to copy ("" = not clickable) (#192)
@@ -413,6 +415,9 @@ component StatsBlock inherits VerticalLayout {
     in property <string> swap-detail;
     callback show-system-info();
     callback show-processes();
+    // Let the disk list take the spare height, even when no process rows exist.
+    vertical-stretch: 0;
+    alignment: start;
     spacing: 6px;
     HorizontalLayout {
         spacing: 6px;
@@ -476,6 +481,8 @@ component NetBlock inherits VerticalLayout {
     in property <string> net-bot-down;
     in property <[float]> net-bot-history;
     callback select-net-iface(string);
+    vertical-stretch: 0;
+    alignment: start;
     spacing: 6px;
     NetGraph {
         up-text: root.net-top-up; down-text: root.net-top-down; history: root.net-top-history;

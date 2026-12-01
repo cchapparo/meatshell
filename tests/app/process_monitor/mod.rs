@@ -90,6 +90,119 @@ fn sidebar_ranking_handles_idle_and_invalid_metrics_without_nan_bars() {
 }
 
 #[test]
+fn sidebar_resource_rows_stay_compact_when_local_or_remote_panel_grows() {
+    use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+
+    struct Backend(Rc<MinimalSoftwareWindow>);
+    impl slint::platform::Platform for Backend {
+        fn create_window_adapter(
+            &self,
+        ) -> Result<Rc<dyn slint::platform::WindowAdapter>, slint::PlatformError> {
+            Ok(self.0.clone())
+        }
+    }
+
+    std::thread::spawn(|| {
+        let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        slint::platform::set_platform(Box::new(Backend(window.clone()))).unwrap();
+        let ui = AppWindow::new().unwrap();
+        ui.set_ui_font_family(resolve_ui_font_family());
+        ui.set_cpu_percent(0.5);
+        ui.set_mem_percent(0.5);
+        ui.set_swap_percent(0.5);
+        ui.set_mem_detail("11.0G/32G".into());
+        ui.set_swap_detail("1.0G/2.0G".into());
+        ui.show().unwrap();
+
+        for dark in [false, true] {
+            ui.set_dark_mode(dark);
+            let colors = if dark {
+                [[74, 144, 226], [78, 201, 176], [226, 168, 74]]
+            } else {
+                [[0, 113, 227], [52, 199, 89], [255, 159, 10]]
+            };
+            for remote in [false, true] {
+                ui.set_resource_title(
+                    if remote {
+                        "Server resources"
+                    } else {
+                        "Local resources"
+                    }
+                    .into(),
+                );
+                ui.set_proc_available(remote);
+                ui.set_system_info_available(remote);
+                let mut previous_positions = None;
+                for height in [700, 1200] {
+                    ui.set_dock_panels(ModelRc::new(VecModel::from(vec![
+                        crate::ui::PanelGeomInfo {
+                            kind: "sidebar".into(),
+                            edge: "left".into(),
+                            x: 0.0,
+                            y: 0.0,
+                            w: 320.0,
+                            h: height as f32,
+                        },
+                    ])));
+                    window.set_size(slint::PhysicalSize::new(1200, height));
+                    let mut pixels = vec![slint::Rgb8Pixel::default(); 1200 * height as usize];
+                    for _ in 0..4 {
+                        slint::platform::update_timers_and_animations();
+                        window.request_redraw();
+                        window.draw_if_needed(|r| {
+                            r.render(&mut pixels, 1200);
+                        });
+                    }
+                    let positions: Vec<_> = colors
+                        .iter()
+                        .map(|color| {
+                            let rows: Vec<_> = (0..height as usize)
+                                .filter(|y| {
+                                    let p = pixels[y * 1200 + 40];
+                                    [p.r, p.g, p.b] == *color
+                                })
+                                .collect();
+                            assert_eq!(rows.len(), 8, "each resource bar must remain 8px tall");
+                            rows[0]
+                        })
+                        .collect();
+                    if let Ok(dir) = std::env::var("MEATSHELL_SIDEBAR_SCREENSHOTS") {
+                        let raw: Vec<u8> = pixels.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
+                        image::save_buffer(
+                            std::path::Path::new(&dir)
+                                .join(format!("compact-{remote}-{dark}-{height}.png")),
+                            &raw,
+                            1200,
+                            height,
+                            image::ColorType::Rgb8,
+                        )
+                        .unwrap();
+                    }
+                    assert!(
+                        positions[0] < 170,
+                        "CPU bar is too far below its heading: {positions:?}"
+                    );
+                    assert!(
+                        positions.windows(2).all(|p| p[1] - p[0] <= 42),
+                        "resource rows expanded into empty space: {positions:?}"
+                    );
+                    if let Some(previous) = &previous_positions {
+                        assert_eq!(
+                            &positions, previous,
+                            "a taller window must not spread out the resource rows"
+                        );
+                    }
+                    previous_positions = Some(positions);
+                }
+            }
+        }
+        ui.hide().unwrap();
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
 fn sidebar_process_summary_tracks_sort_session_disconnect_and_live_updates() {
     use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
     use slint::platform::WindowEvent;

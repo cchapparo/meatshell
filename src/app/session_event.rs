@@ -187,9 +187,8 @@ pub(super) fn apply_session_event_to_window(
                 if st.state != 1 {
                     st.state = 1;
                 }
-                // Append the selected interface's total rate to its sparkline.
-                let (_, rx, tx) = selected_iface(st);
-                push_ring(&mut st.net_hist, (rx + tx) as f32);
+                // Preserve both directions from the selected interface together.
+                record_network_history(st);
             }
             if win.get_active_tab_id().as_str() == tab_id
                 && (sidebar_updates_visible(win) || win.get_system_info_window_open())

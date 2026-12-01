@@ -1,19 +1,90 @@
 use super::*;
 
-pub(super) fn push_ring(buf: &mut Vec<f32>, val: f32) {
+pub(super) fn push_ring(buf: &mut Vec<NetworkSample>, val: NetworkSample) {
     if buf.len() != NET_HISTORY_LEN {
-        *buf = vec![0.0; NET_HISTORY_LEN];
+        *buf = vec![NetworkSample::default(); NET_HISTORY_LEN];
     }
     buf.remove(0);
     buf.push(val);
 }
 
-/// Auto-scale a raw bytes/sec history to 0..1 against its own window peak so the
-/// sparkline always uses the full height (like FinalShell's relative graph).
-pub(super) fn normalized_model(buf: &[f32]) -> ModelRc<f32> {
-    let max = buf.iter().cloned().fold(1.0_f32, f32::max);
-    let scaled: Vec<f32> = buf.iter().map(|v| (v / max).clamp(0.0, 1.0)).collect();
-    ModelRc::from(Rc::new(VecModel::from(scaled)))
+pub(super) fn record_network_history(st: &mut TabStatus) {
+    let (name, rx, tx) = selected_iface(st);
+    if st.net_hist_iface != name {
+        st.net_hist.clear();
+        st.net_hist_iface = name;
+    }
+    push_ring(&mut st.net_hist, NetworkSample::new(rx, tx));
+}
+
+/// Normalize both segments against the same total peak, preserving their ratio.
+pub(super) fn network_model(buf: &[NetworkSample]) -> crate::ui::NetworkHistory {
+    let peak = buf
+        .iter()
+        .map(|s| s.rx as f64 + s.tx as f64)
+        .fold(1.0_f64, f64::max);
+    let mut unit = 0;
+    let mut divisor = 1.0;
+    while peak / divisor >= 1024.0 && unit < 3 {
+        divisor *= 1024.0;
+        unit += 1;
+    }
+    // Human-readable shared ceiling, e.g. a 68.7 MB/s peak uses 75 MB/s.
+    let magnitude = 10.0_f64.powf((peak / divisor).log10().floor());
+    let ceiling = [1.0, 2.0, 2.5, 5.0, 7.5, 10.0]
+        .into_iter()
+        .map(|step| step * magnitude)
+        .find(|value| *value >= peak / divisor)
+        .unwrap_or(10.0 * magnitude);
+    let scale = ceiling * divisor;
+    let points = buf
+        .iter()
+        .map(|s| crate::ui::NetworkPoint {
+            upload: (s.tx as f64 / scale) as f32,
+            download: (s.rx as f64 / scale) as f32,
+            up_text: format_bytes_per_sec(s.tx).into(),
+            down_text: format_bytes_per_sec(s.rx).into(),
+            total_text: format_bytes_per_sec(s.tx.saturating_add(s.rx)).into(),
+            sampled_at: s
+                .at
+                .map(|at| at.format("%H:%M:%S").to_string())
+                .unwrap_or_default()
+                .into(),
+            valid: s.at.is_some(),
+        })
+        .collect::<Vec<_>>();
+    let number = |value: f64| {
+        format!("{value:.2}")
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_string()
+    };
+    let first = buf.iter().find_map(|s| s.at);
+    let last = buf.iter().rev().find_map(|s| s.at);
+    let count = buf.iter().filter(|s| s.at.is_some()).count();
+    let seconds = first.zip(last).map(|(first, last)| {
+        let elapsed = (last - first).num_milliseconds().max(0) as f64 / 1000.0;
+        // Include the oldest bar's sampling bucket at the left edge.
+        let bucket = if count > 1 {
+            elapsed / (count - 1) as f64
+        } else {
+            0.0
+        };
+        (elapsed + bucket).round() as i64
+    });
+    crate::ui::NetworkHistory {
+        points: ModelRc::from(Rc::new(VecModel::from(points))),
+        maximum: number(ceiling).into(),
+        middle: number(ceiling / 2.0).into(),
+        unit: ["B/s", "KB/s", "MB/s", "GB/s"][unit].into(),
+        // Use actual sample times: SSH and background polling are slower than
+        // local foreground polling, so 60 samples need not mean 60 seconds.
+        span: seconds
+            .filter(|s| *s > 0)
+            .map(|s| format!("{s} {}", t("秒前", "s ago")))
+            .unwrap_or_default()
+            .into(),
+    }
 }
 
 /// Build the filesystem-usage model (path, "avail/total", used fraction).

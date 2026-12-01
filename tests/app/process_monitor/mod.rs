@@ -1,5 +1,7 @@
 use super::*;
 
+mod network;
+
 #[test]
 fn marks_owner_and_preserves_source_tab() {
     let input = vec![
@@ -292,7 +294,7 @@ fn sidebar_process_summary_tracks_sort_session_disconnect_and_live_updates() {
             ),
         ])));
         let local = Arc::new(Mutex::new(crate::resource::SystemSnapshot::default()));
-        let net = Arc::new(Mutex::new(vec![0.0; NET_HISTORY_LEN]));
+        let net = Arc::new(Mutex::new(vec![NetworkSample::default(); NET_HISTORY_LEN]));
         let full = Rc::new(VecModel::<ProcRow>::default());
         ui.set_proc_list(ModelRc::new(full.clone()));
         crate::app::sidebar::wire_top_process_sort(&ui, statuses.clone());

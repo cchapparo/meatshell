@@ -5,6 +5,24 @@ use crate::ssh::{ProcInfo, SystemDetails};
 
 use sysinfo::{Disks, Networks, System};
 
+/// Keep both directions in the same sample so their scale and timestamps agree.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct NetworkSample {
+    pub rx: u64,
+    pub tx: u64,
+    pub at: Option<chrono::DateTime<chrono::Local>>,
+}
+
+impl NetworkSample {
+    pub fn new(rx: u64, tx: u64) -> Self {
+        Self {
+            rx,
+            tx,
+            at: Some(chrono::Local::now()),
+        }
+    }
+}
+
 /// Snapshot passed to the UI each tick.
 #[derive(Debug, Clone, Default)]
 pub struct SystemSnapshot {
@@ -15,7 +33,6 @@ pub struct SystemSnapshot {
     pub mem_total_mib: u64,
     pub swap_used_mib: u64,
     pub swap_total_mib: u64,
-    pub net_bytes_per_sec: u64,
     pub net_rx_per_sec: u64,
     pub net_tx_per_sec: u64,
     /// Per-filesystem (mount, available_bytes, total_bytes).
@@ -50,7 +67,8 @@ pub(crate) struct TabStatus {
     pub(crate) swap_total_kib: u64,
     pub(crate) net: Vec<(String, u64, u64)>,
     pub(crate) selected_iface: String,
-    pub(crate) net_hist: Vec<f32>,
+    pub(crate) net_hist_iface: String,
+    pub(crate) net_hist: Vec<NetworkSample>,
     pub(crate) disks: Vec<(String, u64, u64)>,
     pub(crate) procs: Vec<ProcInfo>,
     pub(crate) sys: SystemDetails,
@@ -58,4 +76,4 @@ pub(crate) struct TabStatus {
 
 pub(crate) type TabStatuses = Arc<Mutex<HashMap<String, TabStatus>>>;
 pub(crate) type LocalSnap = Arc<Mutex<SystemSnapshot>>;
-pub(crate) type NetHist = Arc<Mutex<Vec<f32>>>;
+pub(crate) type NetHist = Arc<Mutex<Vec<NetworkSample>>>;

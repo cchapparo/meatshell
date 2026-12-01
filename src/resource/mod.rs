@@ -4,5 +4,5 @@ pub(crate) mod system;
 mod system_types;
 
 pub(crate) use system_types::{
-    LocalSnap, NetHist, SystemSampler, SystemSnapshot, TabStatus, TabStatuses,
+    LocalSnap, NetHist, NetworkSample, SystemSampler, SystemSnapshot, TabStatus, TabStatuses,
 };

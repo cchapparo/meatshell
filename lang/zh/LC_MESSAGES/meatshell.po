@@ -873,3 +873,12 @@ msgstr "点击命令直接发送到当前会话"
 
 msgid "Connect to a session to send commands"
 msgstr "连接会话后可点击命令直接发送"
+
+msgid "Network traffic"
+msgstr "网络流量"
+
+msgid "Current sample"
+msgstr "当前柱"
+
+msgid "Total"
+msgstr "合计"

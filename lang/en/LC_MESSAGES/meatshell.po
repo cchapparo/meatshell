@@ -849,3 +849,12 @@ msgstr "Do not put passwords or tokens in advanced arguments. They are stored an
 
 msgid "Delete checked items"
 msgstr "Delete checked items"
+
+msgid "Network traffic"
+msgstr "Network traffic"
+
+msgid "Current sample"
+msgstr "Current sample"
+
+msgid "Total"
+msgstr "Total"

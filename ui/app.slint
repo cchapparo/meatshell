@@ -15,7 +15,7 @@ import "fonts/MeatshellMono-Bold.ttf";
 import "fonts/MaterialIcons-Regular.ttf";
 
 import { Theme, ThemePalette } from "theme.slint";
-import { Sidebar, DiskInfo } from "sidebar.slint";
+import { Sidebar, DiskInfo, NetworkPoint, NetworkHistory } from "sidebar.slint";
 import { TabBar, TabInfo, LaunchItem } from "tabs.slint";
 import { Welcome, SessionInfo } from "welcome.slint";
 import { SessionDialog, SessionDraft, PortFwd, TriggerDraft, JumpHop } from "session_dialog.slint";
@@ -24,7 +24,7 @@ import { ModalLayer, ModalKind } from "modal.slint";
 import { FinalShellKeyDialog } from "finalshell_key_dialog.slint";
 import { LabeledInput, PrimaryButton, GhostButton, DockExpandButton, IconButton, ToolStrip } from "widgets.slint";
 import { QuickCommandTile } from "quick_command_panel.slint";
-export { QuickCommandTile }
+export { QuickCommandTile, NetworkPoint, NetworkHistory }
 import { TerminalView, TermSpan, TermMatch, QuickCmd, QuickDockPanel } from "terminal_view.slint";
 import { SftpEntry, SftpTreeNode, TunnelInfo } from "sftp_panel.slint";
 import { ProcWindow, ProcRow } from "proc_window.slint";
@@ -494,10 +494,10 @@ export component AppWindow inherits Window {
     // session tab, local on the welcome tab); "bot" is always the local machine.
     in property <string> net-top-up;        // ↑ tx rate text
     in property <string> net-top-down;      // ↓ rx rate text
-    in property <[float]> net-top-history;
+    in property <NetworkHistory> net-top-history;
     in property <string> net-bot-up;
     in property <string> net-bot-down;
-    in property <[float]> net-bot-history;
+    in property <NetworkHistory> net-bot-history;
     in property <[string]> net-ifaces;      // remote NIC names for the selector
     in property <string> net-selected;      // currently selected NIC
     in property <bool> net-show-selector;   // only on a live session tab

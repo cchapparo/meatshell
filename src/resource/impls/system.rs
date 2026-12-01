@@ -95,7 +95,6 @@ impl SystemSampler {
             mem_total_mib: mem_total / 1024 / 1024,
             swap_used_mib: swap_used / 1024 / 1024,
             swap_total_mib: swap_total / 1024 / 1024,
-            net_bytes_per_sec: net_rx_per_sec + net_tx_per_sec,
             net_rx_per_sec,
             net_tx_per_sec,
             disks,

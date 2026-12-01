@@ -247,6 +247,14 @@ fn network_graph_renders_both_directions_at_48px_and_inspects_real_samples() {
             assert_eq!(orange_right.len(), 72);
             assert_eq!(green_right.len(), 24);
             let top = orange_left[0];
+            let speed_ink = if dark { [239,176,140] } else { [170,75,24] };
+            let last_speed_row = (top.saturating_sub(40)..top).filter(|y| {
+                (20..150).any(|x| {
+                    let p=pixels[y*1200+x];
+                    [p.r,p.g,p.b].into_iter().zip(speed_ink).all(|(a,b)| a.abs_diff(b) <= 20)
+                })
+            }).last().expect("upload readout should be visible above the chart");
+            assert!(top-last_speed_row >= 10, "speed row must be separated from the upper axis tick");
             // Every separator has the same 60% background coverage, including
             // cells whose widths round differently in this 249px / 60 layout.
             let background = if dark { [27,29,35] } else { [245,245,247] };

@@ -95,6 +95,7 @@ component StatRow inherits VerticalLayout {
 // One network throughput graph: a header row (↑ tx / ↓ rx, plus an optional
 // NIC selector dropdown) over a shared-scale upload/download stack.
 component NetGraph inherits VerticalLayout {
+    in property <bool> compact;
     in property <string> up-text;
     in property <string> down-text;
     in property <NetworkHistory> history;
@@ -205,32 +206,34 @@ component NetGraph inherits VerticalLayout {
     }
 
     Rectangle {
-        height: 48px;
+        // Keep the 48px plot separate from the text bounds of the top and
+        // bottom ticks; negative tick coordinates overlapped the speed row.
+        height: root.compact ? 48px : 64px;
         // The small scale gutter is independent of the plot, so the colored
         // segments use the full 48px and share an exact zero baseline.
         Text {
-            x: 0px; y: -self.preferred-height / 2; width: 28px;
+            x: 0px; y: root.compact ? 0px : 8px - self.preferred-height / 2; width: 28px;
             text: root.history.maximum;
             color: Theme.text-muted;
             font-size: Theme.fs-xs;
             horizontal-alignment: right;
         }
         Text {
-            x: 0px; y: (parent.height - self.preferred-height) / 2; width: 28px;
+            x: 0px; y: (root.compact ? 24px : 32px) - self.preferred-height / 2; width: 28px;
             text: root.history.middle;
             color: Theme.text-muted;
             font-size: Theme.fs-xs;
             horizontal-alignment: right;
         }
         Text {
-            x: 0px; y: parent.height - self.preferred-height / 2; width: 28px;
+            x: 0px; y: root.compact ? 48px - self.preferred-height : 56px - self.preferred-height / 2; width: 28px;
             text: "0";
             color: Theme.text-muted;
             font-size: Theme.fs-xs;
             horizontal-alignment: right;
         }
         plot := Rectangle {
-            x: 31px; width: max(0px, parent.width - self.x); height: parent.height;
+            x: 31px; y: root.compact ? 0px : 8px; width: max(0px, parent.width - self.x); height: 48px;
             background: Theme.bg-root;
             Rectangle { height: 1px; background: Theme.border-subtle; }
             Rectangle { y: parent.height / 2; height: 1px; background: Theme.border-subtle.with-alpha(0.5); }
@@ -297,7 +300,7 @@ component NetGraph inherits VerticalLayout {
             }
         }
     }
-    HorizontalLayout {
+    if !root.compact : HorizontalLayout {
         spacing: 5px;
         height: 14px;
         Text { text: root.history.unit; color: Theme.text-muted; font-size: Theme.fs-xs; }
@@ -604,13 +607,14 @@ component NetBlock inherits VerticalLayout {
         font-size: Theme.fs-md; font-weight: 600;
     }
     NetGraph {
+        compact: root.compact;
         up-text: root.net-top-up; down-text: root.net-top-down; history: root.net-top-history;
         show-selector: root.net-show-selector; ifaces: root.net-ifaces; selected: root.net-selected;
         iface-selected(i) => { root.select-net-iface(i); }
     }
     if !root.compact : Rectangle { height: 1px; background: Theme.border-subtle; }
     Text { text: @tr("Local"); color: Theme.text-muted; font-size: Theme.fs-xs; }
-    NetGraph { up-text: root.net-bot-up; down-text: root.net-bot-down; history: root.net-bot-history; }
+    NetGraph { compact: root.compact; up-text: root.net-bot-up; down-text: root.net-bot-down; history: root.net-bot-history; }
 }
 
 // Disk-usage list with a hover tooltip, self-contained.

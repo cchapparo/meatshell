@@ -11,6 +11,7 @@ export struct CommandPopupRow {
 // Alt opens this over the terminal, including when the command bar is hidden.
 export component CommandPopup inherits Rectangle {
     in property <bool> lang-en;
+    in property <string> history-save-error;
     in property <[CommandPopupRow]> rows;
     in-out property <string> query;
     in-out property <bool> quick: false;
@@ -68,6 +69,10 @@ export component CommandPopup inherits Rectangle {
         }
         VerticalLayout {
             padding: 10px; spacing: 8px;
+            if root.history-save-error != "" : Text {
+                text: root.history-save-error; color: Theme.danger;
+                font-size: Theme.fs-xs; wrap: word-wrap;
+            }
             HorizontalLayout {
                 height: 30px; spacing: 6px;
                 Button {
@@ -171,7 +176,8 @@ export component CommandPopup inherits Rectangle {
             }
             search-input := LineEdit {
                 text <=> root.query;
-                placeholder-text: root.lang-en ? "Search commands…" : "输入关键词搜索命令…";
+                placeholder-text: root.quick ? (root.lang-en ? "Search commands…" : "输入关键词搜索命令…")
+                    : (root.lang-en ? "Search history (latest 200 unique commands)…" : "搜索历史（保留最近200条不同命令）…");
                 edited => { root.clear-armed = false; root.search(); }
             }
         }

@@ -648,6 +648,9 @@ export component AppWindow inherits Window {
     property <string> quick-external-command;
     property <bool> quick-external-send-enter;
     property <int> quick-external-sequence;
+    in property <string> history-save-error;
+    in-out property <bool> history-retry-pending: false;
+    in-out property <string> history-query;
     in property <[string]> command-history;          // oldest first (newest last, #113)
     in-out property <bool> command-popup-open: false;
     out property <bool> command-popup-active: root.active-modal == ModalKind.command-popup;
@@ -667,7 +670,10 @@ export component AppWindow inherits Window {
         root.quick-external-send-enter = false;
         root.quick-external-sequence += 1;
     }
-    changed command-history => { if root.command-popup-open { root.refresh-command-popup(); } }
+    changed command-history => {
+        root.search-history(root.history-query);
+        if root.command-popup-open { root.refresh-command-popup(); }
+    }
     changed quick-commands => {
         if root.command-popup-open { root.refresh-command-popup(); }
         root.refresh-bottom-commands();
@@ -678,6 +684,7 @@ export component AppWindow inherits Window {
     callback copy-text(string);                 // copy a history command (#96)
     callback delete-history(int /* index */);   // remove a history entry (#96)
     callback delete-history-cmd(string /* cmd */);   // remove a history entry by command (#101)
+    callback reload-command-history();
     callback search-history(string /* query */);     // filter the history dropdown (#101)
     in-out property <bool> quick-cmd-manage-open: false;  // manage dialog
     in-out property <length> qcm-dialog-width: 560px;
@@ -2347,6 +2354,8 @@ export component AppWindow inherits Window {
                         quick-external-sequence: root.quick-external-sequence;
                         focus-sequence: root.terminal-focus-sequence;
                         command-history: root.command-history;
+                        reload-command-history => { root.reload-command-history(); }
+                        history-save-error: root.history-save-error;
                         history-view: root.history-view;
                         history-preview: root.history-preview;
                         run-command(cmd, all) => { root.run-command(term.id, cmd, all); }
@@ -3805,6 +3814,7 @@ export component AppWindow inherits Window {
                 x: clamp(root.dock-central-x + (root.dock-central-w - self.width) / 2, 20px, parent.width - self.width - 20px);
                 y: (parent.height - self.height) / 2;
                 lang-en: root.lang-en;
+                history-save-error: root.history-save-error;
                 rows: root.command-popup-rows;
                 query <=> root.command-popup-query;
                 quick <=> root.command-popup-quick;

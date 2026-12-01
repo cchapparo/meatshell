@@ -206,12 +206,61 @@ const ZMODEM_CANCEL: [u8; 16] = [
     0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x18, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08, 0x08,
 ];
 
+#[path = "command_capture.rs"]
+mod command_capture;
+use command_capture::CommandCapture;
+
 const PROMPT_SETUP_PREFIX: &str = "test -z \"$FISH_VERSION\"";
 const PROMPT_SETUP_SUFFIX: &str = "__ms7'";
 #[cfg(test)]
 const PROMPT_SETUP_HISTORY_MARKER: &str = "__MEATSHELL_INTERNAL_SETUP_1";
 const PROMPT_SETUP_DONE: &str = "\u{1b}]699;ready\u{07}";
-const PROMPT_BODY: &str = "test -z \"$FISH_VERSION\" && eval '__msc(){ __c=\"$(fc -ln -1 2>/dev/null)\"; [ -n \"$__c\" ] && [ \"$__c\" != \"$__cl\" ] && { __cl=\"$__c\"; printf \"\\033]697;%s\\007\" \"$__c\"; }; }; __ms7(){ printf \"\\033]7;file://%s%s\\007\" \"$HOSTNAME\" \"$PWD\"; __msc; }; if [ -n \"$ZSH_VERSION\" ]; then autoload -Uz add-zsh-hook 2>/dev/null; add-zsh-hook precmd __ms7; for __mb in \"^[[H=beginning-of-line\" \"^[OH=beginning-of-line\" \"^[[1~=beginning-of-line\" \"^[[F=end-of-line\" \"^[OF=end-of-line\" \"^[[4~=end-of-line\" \"^[[3~=delete-char\" \"^[[2~=overwrite-mode\" \"^[[5~=beginning-of-buffer-or-history\" \"^[[6~=end-of-buffer-or-history\"; do for __mm in emacs viins; do case \"$(bindkey -M $__mm \"${__mb%%=*}\" 2>/dev/null)\" in *undefined-key) bindkey -M $__mm \"${__mb%%=*}\" \"${__mb#*=}\";; esac; done; done; unset __mb __mm; else PROMPT_COMMAND=\"declare -F __ms7 >/dev/null && __ms7${PROMPT_COMMAND:+;$PROMPT_COMMAND}\"; fi; : __MEATSHELL_INTERNAL_SETUP_1; if [ -n \"$BASH_VERSION\" ]; then __md=\"$(history 2>/dev/null | { __md=\"\"; while read -r __mn __mr; do case \"$__mr\" in *\"__ms7()\"*\"PROMPT_COMMAND=\"*) __mn=\"${__mn%\\*}\"; __md=\"$__mn $__md\";; esac; done; printf \"%s\" \"$__md\"; })\"; for __mn in $__md; do history -d \"$__mn\" 2>/dev/null; done; unset __md __mn __mr; fi; __cl=\"$(fc -ln -1 2>/dev/null)\"; printf \"\\033]699;ready\\007\"; __ms7'";
+// The setup command is typed into the remote shell, so it must fit one
+// canonical tty line: macOS (BSD) caps that at MAX_CANON = 1024 bytes and
+// silently drops the rest, including the final `\r`. A single body for both
+// shells grew to ~1.3 KB with the zsh key bindings (#519); on macOS hosts
+// the command was cut, never ran, its completion marker never came, and the
+// terminal stayed hidden after "Last login" (#541). The probe already knows
+// the shell, so each shell gets only its own part. Each part keeps its own
+// runtime guard, so a shell swapped by an rc file just skips it.
+macro_rules! prompt_setup_head {
+    ($reader:literal, $normalise:literal) => {
+        concat!("test -z \"$FISH_VERSION\" && eval '__msread(){ __c=\"$(", $reader, ")\"; ", $normalise, "}; __msc(){ __msread; [ -n \"$__c\" ] && [ \"$__c\" != \"$__cl\" ] && { __cl=\"$__c\"; printf \"\\033]697;%s\\007\" \"$__c\"; }; }; __ms7(){ printf \"\\033]7;file://%s%s\\007\" \"$HOSTNAME\" \"$PWD\"; __msc; }; ")
+    };
+}
+macro_rules! prompt_setup_tail {
+    () => {
+        "__msread; __cl=\"$__c\"; printf \"\\033]699;ready\\007\"; __ms7'"
+    };
+}
+/// zsh: precmd hook plus default bindings for keys left unbound (#519).
+const PROMPT_BODY_ZSH: &str = concat!(
+    prompt_setup_head!("fc -ln -1 2>/dev/null", ""),
+    "if [ -n \"$ZSH_VERSION\" ]; then autoload -Uz add-zsh-hook 2>/dev/null; add-zsh-hook precmd __ms7; for __mb in \"^[[H=beginning-of-line\" \"^[OH=beginning-of-line\" \"^[[1~=beginning-of-line\" \"^[[F=end-of-line\" \"^[OF=end-of-line\" \"^[[4~=end-of-line\" \"^[[3~=delete-char\" \"^[[2~=overwrite-mode\" \"^[[5~=beginning-of-buffer-or-history\" \"^[[6~=end-of-buffer-or-history\"; do for __mm in emacs viins; do case \"$(bindkey -M $__mm \"${__mb%%=*}\" 2>/dev/null)\" in *undefined-key) bindkey -M $__mm \"${__mb%%=*}\" \"${__mb#*=}\";; esac; done; done; unset __mb __mm; fi; ",
+    prompt_setup_tail!()
+);
+/// bash: PROMPT_COMMAND hook, then drop the setup line from history.
+const PROMPT_BODY_BASH: &str = concat!(
+    prompt_setup_head!("HISTTIMEFORMAT= builtin history 1", "__c=\"${__c#\"${__c%%[![:blank:]]*}\"}\"; __c=\"${__c#* }\"; __c=\"${__c# }\"; "),
+    "if [ -n \"$BASH_VERSION\" ]; then PROMPT_COMMAND=\"declare -F __ms7 >/dev/null && __ms7${PROMPT_COMMAND:+;$PROMPT_COMMAND}\"; : __MEATSHELL_INTERNAL_SETUP_1; __md=\"$(history 2>/dev/null | { __md=\"\"; while read -r __mn __mr; do case \"$__mr\" in *\"__ms7()\"*\"PROMPT_COMMAND=\"*) __mn=\"${__mn%\\*}\"; __md=\"$__mn $__md\";; esac; done; printf \"%s\" \"$__md\"; })\"; for __mn in $__md; do history -d \"$__mn\" 2>/dev/null; done; unset __md __mn __mr; fi; ",
+    prompt_setup_tail!()
+);
+
+/// Login shells that receive the prompt-integration setup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PromptShell {
+    Bash,
+    Zsh,
+}
+
+impl PromptShell {
+    fn setup_body(self) -> &'static str {
+        match self {
+            PromptShell::Bash => PROMPT_BODY_BASH,
+            PromptShell::Zsh => PROMPT_BODY_ZSH,
+        }
+    }
+}
 const PROMPT_SHELL_PROBE: &[u8] = b"if [ -n \"$BASH_VERSION\" ]; then printf '__MEATSHELL_SHELL__:bash\\n'; elif [ -n \"$ZSH_VERSION\" ]; then printf '__MEATSHELL_SHELL__:zsh\\n'; else printf '__MEATSHELL_SHELL__:other\\n'; fi";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -325,13 +374,13 @@ async fn open_auxiliary_channel(
     }
 }
 
-fn prompt_setup_supported(probe_output: &str) -> Option<bool> {
-    if probe_output.contains("__MEATSHELL_SHELL__:bash")
-        || probe_output.contains("__MEATSHELL_SHELL__:zsh")
-    {
-        Some(true)
+fn prompt_setup_supported(probe_output: &str) -> Option<Option<PromptShell>> {
+    if probe_output.contains("__MEATSHELL_SHELL__:bash") {
+        Some(Some(PromptShell::Bash))
+    } else if probe_output.contains("__MEATSHELL_SHELL__:zsh") {
+        Some(Some(PromptShell::Zsh))
     } else if probe_output.contains("__MEATSHELL_SHELL__:other") {
-        Some(false)
+        Some(None)
     } else {
         None
     }
@@ -341,14 +390,14 @@ fn prompt_setup_supported(probe_output: &str) -> Option<bool> {
 /// never see the long interactive prompt-integration command. In particular,
 /// BusyBox ash (used by OpenWrt) ignores `PROMPT_COMMAND`; injecting into its
 /// line editor only risks a visible partial command or continuation prompt.
-async fn remote_supports_prompt_setup(handle: &Handle<ClientHandler>) -> bool {
+async fn remote_supports_prompt_setup(handle: &Handle<ClientHandler>) -> Option<PromptShell> {
     let probe = async {
         let mut channel = handle.channel_open_session().await.ok()?;
         channel.exec(true, PROMPT_SHELL_PROBE).await.ok()?;
         let _ = channel.eof().await;
 
         let mut output = String::new();
-        let mut supported: Option<bool> = None;
+        let mut supported: Option<Option<PromptShell>> = None;
         // Drain the channel fully, including the server's CHANNEL_CLOSE. Do not
         // return as soon as the marker is seen (the old code dropped the Channel
         // mid-flight) and do not just send `channel.close()` without awaiting the
@@ -364,7 +413,7 @@ async fn remote_supports_prompt_setup(handle: &Handle<ClientHandler>) -> bool {
                         if let Some(s) = prompt_setup_supported(&output) {
                             supported = Some(s);
                         } else if output.len() > 256 {
-                            supported = Some(false);
+                            supported = Some(None);
                         }
                     }
                 }
@@ -379,7 +428,7 @@ async fn remote_supports_prompt_setup(handle: &Handle<ClientHandler>) -> bool {
         .await
         .ok()
         .flatten()
-        .unwrap_or(false)
+        .flatten()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -613,14 +662,52 @@ fn visible_line_text(raw: &str) -> String {
 fn ready_for_prompt_setup(current_line: &str) -> bool {
     let text = visible_line_text(current_line);
     let text = text.trim_end();
-    !text.is_empty() && !text.ends_with([':', '?', '：', '？'])
+    if text.is_empty() || text.ends_with([':', '?', '：', '？', ')', ']', '）', '】']) {
+        return false;
+    }
+    let lower = text.to_ascii_lowercase();
+    !(lower.contains("y/n") || lower.contains("yes/no"))
 }
 
-/// Whether terminal input before the setup was typed came from the user, as
-/// opposed to an automatic terminal reply (cursor report, device attributes,
-/// focus events) which always starts with ESC (#524).
-fn is_user_keystroke(bytes: &[u8]) -> bool {
-    bytes.first().is_some_and(|&b| b != 0x1b)
+/// What input typed before the setup went out means for injecting it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PreSetupInput {
+    /// An automatic terminal reply (cursor position, device attributes,
+    /// focus in/out, OSC): not the user, changes nothing.
+    TerminalReply,
+    /// The user is editing a line (text, arrows, Backspace): hold the setup
+    /// back so it never lands in the middle of their input.
+    Editing,
+    /// Enter, Ctrl+C or Ctrl+D ended the line; the setup may go out once the
+    /// shell is idle at a prompt again.
+    Submitted,
+}
+
+fn classify_pre_setup_input(bytes: &[u8]) -> PreSetupInput {
+    if bytes.iter().any(|&b| matches!(b, b'\r' | b'\n' | 0x03 | 0x04)) {
+        return PreSetupInput::Submitted;
+    }
+    let is_reply = match bytes {
+        [0x1b, b']', ..] => true,                       // OSC reply (colours)
+        [0x1b, b'[', b'I'] | [0x1b, b'[', b'O'] => true, // focus in / out
+        [0x1b, b'[', rest @ ..] => {
+            // CPR `ESC [ r ; c R` and device attributes `ESC [ ? … c` / `ESC [ > … c`.
+            let (last, body) = match rest.split_last() {
+                Some((last, body)) => (*last, body),
+                None => (0, &[][..]),
+            };
+            let params = body.strip_prefix(b"?").or_else(|| body.strip_prefix(b">")).unwrap_or(body);
+            (last == b'R' || last == b'c')
+                && !params.is_empty()
+                && params.iter().all(|&b| b.is_ascii_digit() || b == b';')
+        }
+        _ => false,
+    };
+    if is_reply {
+        PreSetupInput::TerminalReply
+    } else {
+        PreSetupInput::Editing
+    }
 }
 
 /// Find a meatshell command-capture sequence (`ESC ] 697 ; <command> BEL|ST`)
@@ -628,6 +715,7 @@ fn is_user_keystroke(bytes: &[u8]) -> bool {
 /// range of the whole escape sequence, so the caller can strip it before the
 /// text is rendered. An incomplete sequence (terminator not yet received)
 /// yields `None` — vt100 buffers it and the next chunk completes it.
+#[cfg(test)]
 pub fn extract_osc_command(text: &str) -> Option<(String, std::ops::Range<usize>)> {
     let bytes = text.as_bytes();
     let mut i = 0;
@@ -1759,8 +1847,10 @@ async fn run_session(
     // The integration body is Bash/Zsh-specific. Probe out-of-band before the
     // interactive channel exists, so ash/dash/fish/unknown shells never receive
     // (and therefore can never display or get stuck parsing) the setup command.
-    let prompt_setup_supported =
-        !session.disable_shell_integration && remote_supports_prompt_setup(&handle).await;
+    let prompt_shell = if session.disable_shell_integration { None } else {
+        remote_supports_prompt_setup(&handle).await
+    };
+    let prompt_setup_supported = prompt_shell.is_some();
 
     // --- Shell channel --------------------------------------------------
     let mut channel = network_stage(
@@ -1825,11 +1915,11 @@ async fn run_session(
     // `inject_deadline` is pushed back by every output chunk, and
     // `setup_current_line` holds the row the remote cursor is on so the
     // setup is never typed into an rc-file menu or a `Password:` question.
-    // `prompt_setup_cancelled` turns integration off for this session once
-    // the user types before the setup went out, so the two never interleave.
+    // `user_line_dirty` defers integration while the user is editing.
+    // Enter / Ctrl+C allows retrying after the next idle prompt (#542).
     let mut inject_deadline: Option<tokio::time::Instant> = None;
     let mut setup_current_line = String::new();
-    let mut prompt_setup_cancelled = false;
+    let mut user_line_dirty = false;
     // After a ZMODEM transfer finishes we briefly ignore ZMODEM detection so the
     // sender's lingering close frames can't spawn a spurious second receive (#76).
     let mut zmodem_done_at: Option<std::time::Instant> = None;
@@ -1865,7 +1955,8 @@ async fn run_session(
     // Besides OSC 7 (cwd), the hook also captures the command the user just ran
     // and reports it via a private `OSC 697 ; <cmd> BEL` so it can join the
     // command-box history (#113) — terminal-typed commands aren't otherwise
-    // recorded. `__msc` reads the last history entry with `fc -ln -1`; this only
+    // recorded. Bash uses `history 1` (fc in PROMPT_COMMAND can lag one entry);
+    // zsh uses `fc -ln -1`. This only
     // ever sees real executed commands, never password prompts (those use
     // `read -s` and aren't shell commands). `__cl` remembers the last reported
     // command so a redrawn prompt (e.g. Enter on an empty line) doesn't re-emit
@@ -1874,7 +1965,7 @@ async fn run_session(
     // The echoed setup line is discarded through the private OSC 699 completion
     // marker emitted after installation (see the suppress block below), so zsh
     // redraws and soft wrapping cannot make the internal command visible.
-    let prompt_setup = format!(" {}\r", PROMPT_BODY);
+    let prompt_setup = format!(" {}\r", prompt_shell.map(PromptShell::setup_body).unwrap_or_default());
     // --- Remote resource monitor (separate exec channel) ----------------
     // A tiny remote loop streams /proc/stat + /proc/meminfo every 2s; we parse
     // it into CPU% / mem / swap for the sidebar.  Best-effort: if the channel
@@ -1959,6 +2050,7 @@ async fn run_session(
     let terminal_encoder = crate::terminal::TerminalEncoding::new(&session.encoding);
     let mut trigger_engine = TriggerEngine::new(&session.triggers);
     let mut cwd_tracker = CwdTracker::new(prompt_setup_supported);
+    let mut command_capture = CommandCapture::default();
 
     // --- Main pump ------------------------------------------------------
     loop {
@@ -1971,7 +2063,7 @@ async fn run_session(
             } => {
                 inject_deadline = None;
                 if !prompt_injected
-                    && !prompt_setup_cancelled
+                    && !user_line_dirty
                     && ready_for_prompt_setup(&setup_current_line)
                 {
                     // A separate exec probe already confirmed bash or zsh, and
@@ -2013,6 +2105,8 @@ async fn run_session(
                         if let Some(cwd) = cwd_tracker.feed(&text) {
                             let _ = events.send(SessionEvent::CwdChanged(cwd));
                         }
+                        let (text, commands) = command_capture.feed(&text);
+                        for command in commands { let _ = events.send(SessionEvent::CommandRan(command)); }
                         let _ = events.send(SessionEvent::Output(text));
                     }
                 }
@@ -2063,21 +2157,19 @@ async fn run_session(
                         // Only log the byte count — never the bytes themselves,
                         // which are raw keystrokes and may contain passwords (#15).
                         tracing::debug!("ssh channel.data len={} bytes", bytes.len());
-                        if !prompt_injected
-                            && !prompt_setup_cancelled
-                            && prompt_setup_supported
-                            && is_user_keystroke(&bytes)
-                        {
-                            // The user is already talking to the remote side
-                            // (a shell, an rc-file menu, a login question).
-                            // Typing our setup now would mix with their input,
-                            // so run this session without integration (#524).
-                            prompt_setup_cancelled = true;
-                            inject_deadline = None;
-                            tracing::info!(
-                                "[SESSION_START] id={} user typed before shell integration setup; skipping it",
-                                session.id
-                            );
+                        if !prompt_injected && prompt_setup_supported {
+                            // The user is already talking to the remote side (a
+                            // login question, an rc-file menu, the shell). Hold
+                            // the setup back until their line is submitted and
+                            // the shell is idle at a prompt again (#524, #542).
+                            match classify_pre_setup_input(&bytes) {
+                                PreSetupInput::TerminalReply => {}
+                                PreSetupInput::Editing => {
+                                    user_line_dirty = true;
+                                    inject_deadline = None;
+                                }
+                                PreSetupInput::Submitted => user_line_dirty = false,
+                            }
                         }
                         cwd_tracker.input(&bytes);
                         let bytes = terminal_encoder.encode(&bytes);
@@ -2243,6 +2335,8 @@ async fn run_session(
                                             let _ =
                                                 events.send(SessionEvent::CwdChanged(cwd));
                                         }
+                                        let (text, commands) = command_capture.feed(&text);
+                                        for command in commands { let _ = events.send(SessionEvent::CommandRan(command)); }
                                         let _ = events.send(SessionEvent::Output(text));
                                     }
                                 }
@@ -2288,7 +2382,7 @@ async fn run_session(
                         // as it arrives and pushes the injection back until the
                         // shell has been quiet for PROMPT_SETUP_SETTLE (see the
                         // `inject_deadline` arm above).
-                        if !prompt_injected && !prompt_setup_cancelled && prompt_setup_supported {
+                        if !prompt_injected && prompt_setup_supported {
                             track_current_line(&mut setup_current_line, &chunk);
                             if inject_deadline.is_some() || !chunk.trim().is_empty() {
                                 inject_deadline =
@@ -2336,16 +2430,10 @@ async fn run_session(
                             let _ = events.send(SessionEvent::CwdChanged(cwd));
                         }
 
-                        // Capture commands run in the terminal via our OSC 697
-                        // hook, and strip the sequence so it never reaches the
-                        // renderer (#113). Skip our own injected setup line in the
-                        // rare case HISTCONTROL=ignorespace isn't in effect.
-                        while let Some((cmd, range)) = extract_osc_command(&text) {
-                            text.replace_range(range, "");
-                            let cmd = cmd.trim();
-                            if !cmd.is_empty() && !cmd.contains("__ms7") {
-                                let _ = events.send(SessionEvent::CommandRan(cmd.to_string()));
-                            }
+                        let (clean, commands) = command_capture.feed(&text);
+                        text = clean;
+                        for command in commands {
+                            let _ = events.send(SessionEvent::CommandRan(command));
                         }
 
                         for (response, append_enter) in trigger_engine.feed(&text) {
@@ -3353,10 +3441,10 @@ mod keepalive_tests {
 #[cfg(test)]
 mod prompt_setup_echo_tests {
     use super::{
-        bound_prompt_setup_echo, is_user_keystroke, prompt_setup_echo_end, prompt_setup_supported,
+        bound_prompt_setup_echo, classify_pre_setup_input, PreSetupInput, prompt_setup_echo_end, prompt_setup_supported,
         ready_for_prompt_setup, release_prompt_setup_buffer, strip_late_prompt_setup_echo,
         strip_pending_prompt_setup_echo, strip_prompt_setup_done, strip_prompt_setup_echo,
-        take_after_prompt_setup_done, track_current_line, visible_line_text, PROMPT_BODY,
+        take_after_prompt_setup_done, track_current_line, visible_line_text, PROMPT_BODY_BASH as PROMPT_BODY, PROMPT_BODY_ZSH, PromptShell,
         PROMPT_SETUP_DONE, PROMPT_SETUP_HISTORY_MARKER, PROMPT_SETUP_PREFIX,
     };
 
@@ -3421,12 +3509,11 @@ mod prompt_setup_echo_tests {
 
     #[test]
     fn terminal_replies_do_not_count_as_typing() {
-        assert!(is_user_keystroke(b"l"));
-        assert!(is_user_keystroke(b"\r"));
-        assert!(is_user_keystroke(&[3]));
-        assert!(!is_user_keystroke(b"\x1b[24;80R"));
-        assert!(!is_user_keystroke(b"\x1b[?62;22c"));
-        assert!(!is_user_keystroke(b""));
+        assert_eq!(classify_pre_setup_input(b"l"), PreSetupInput::Editing);
+        assert_eq!(classify_pre_setup_input(b"\r"), PreSetupInput::Submitted);
+        assert_eq!(classify_pre_setup_input(&[3]), PreSetupInput::Submitted);
+        assert_eq!(classify_pre_setup_input(b"\x1b[24;80R"), PreSetupInput::TerminalReply);
+        assert_eq!(classify_pre_setup_input(b"\x1b[?62;22c"), PreSetupInput::TerminalReply);
     }
 
     #[test]
@@ -3463,15 +3550,15 @@ mod prompt_setup_echo_tests {
     fn only_bash_and_zsh_receive_prompt_setup() {
         assert_eq!(
             prompt_setup_supported("__MEATSHELL_SHELL__:bash\n"),
-            Some(true)
+            Some(Some(PromptShell::Bash))
         );
         assert_eq!(
             prompt_setup_supported("__MEATSHELL_SHELL__:zsh\n"),
-            Some(true)
+            Some(Some(PromptShell::Zsh))
         );
         assert_eq!(
             prompt_setup_supported("__MEATSHELL_SHELL__:other\n"),
-            Some(false)
+            Some(None)
         );
         assert_eq!(prompt_setup_supported("ash: syntax error\n"), None);
     }
@@ -3502,8 +3589,7 @@ mod prompt_setup_echo_tests {
     fn zsh_gets_default_bindings_only_for_unbound_keys() {
         // #519: bare / starship-only zsh has no Home/End/PageUp/PageDown/Delete
         // bindings. The setup fills them in, inside the zsh branch only.
-        let zsh = &PROMPT_BODY[PROMPT_BODY.find("if [ -n \"$ZSH_VERSION\" ]").unwrap()
-            ..PROMPT_BODY.find("else PROMPT_COMMAND=").unwrap()];
+        let zsh = PROMPT_BODY_ZSH;
         for binding in [
             "^[[H=beginning-of-line",
             "^[OH=beginning-of-line",

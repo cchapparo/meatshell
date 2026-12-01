@@ -19,115 +19,12 @@ pub(super) fn wire_key_input(
         ctx.tab_statuses.clone(),
     );
 
-    // --- Command bar (#55): run command + quick-command management ---------
-    {
-        let handles_rc = handles.clone();
-        let store_rc = store.clone();
-        let weak = window.as_weak();
-        window.on_run_command(
-            move |tab_id: SharedString, cmd: SharedString, to_all: bool| {
-                let (history_line, bytes) = encode_command_bar_input(&cmd);
-                {
-                    let h = handles_rc.borrow();
-                    if to_all {
-                        for handle in h.values() {
-                            handle.send_raw(bytes.clone());
-                        }
-                    } else if let Some(handle) = h.get(tab_id.as_str()) {
-                        handle.send_raw(bytes);
-                    }
-                }
-                if let Some(line) = history_line {
-                    let mut s = store_rc.borrow_mut();
-                    s.push_command_history(line);
-                    let _ = s.save();
-                    if let Some(w) = weak.upgrade() {
-                        w.set_command_history(history_model(&s));
-                    }
-                }
-            },
-        );
-    }
-    // Clearing is confirmed by the popup; persist before refreshing its model.
-    {
-        let store = store.clone();
-        let weak = window.as_weak();
-        window.on_clear_command_history(move || {
-            let mut s = store.borrow_mut();
-            let previous = s.command_history().to_vec();
-            s.clear_command_history();
-            if let Err(error) = s.save() {
-                for cmd in previous {
-                    s.push_command_history(cmd);
-                }
-                tracing::error!("Failed to clear command history: {error}");
-                return;
-            }
-            if let Some(w) = weak.upgrade() {
-                w.set_command_history(history_model(&s));
-                set_history_view(&w, &s, "");
-            }
-        });
-    }
+    wire_history_actions(window, handles.clone(), store.clone());
     // Copy a history command to the clipboard (#96).
     {
         window.on_copy_text(move |text: SharedString| {
             let t = text.to_string();
             std::thread::spawn(move || clipboard_set_text(t));
-        });
-    }
-    // Delete a history entry (#96). The command-history model remains in
-    // storage order, so this legacy row index still maps straight through.
-    {
-        let store_rc = store.clone();
-        let weak = window.as_weak();
-        window.on_delete_history(move |i: i32| {
-            {
-                let mut s = store_rc.borrow_mut();
-                let idx = i as usize;
-                if idx < s.command_history().len() {
-                    s.remove_command_history(idx);
-                    let _ = s.save();
-                }
-            }
-            if let Some(w) = weak.upgrade() {
-                w.set_command_history(history_model(&store_rc.borrow()));
-            }
-        });
-    }
-    // History search (#101): filter the dropdown by a case-insensitive substring.
-    // The current query is shared so a delete from a filtered view re-filters.
-    let hist_query: Rc<RefCell<String>> = Rc::new(RefCell::new(String::new()));
-    {
-        let store_rc = store.clone();
-        let weak = window.as_weak();
-        let hist_query = hist_query.clone();
-        window.on_search_history(move |query: SharedString| {
-            *hist_query.borrow_mut() = query.to_string();
-            if let Some(w) = weak.upgrade() {
-                set_history_view(&w, &store_rc.borrow(), &query);
-            }
-        });
-    }
-    // Delete a history entry by its command text (#101) — index-free so it works
-    // from the filtered dropdown view.
-    {
-        let store_rc = store.clone();
-        let weak = window.as_weak();
-        let hist_query = hist_query.clone();
-        window.on_delete_history_cmd(move |cmd: SharedString| {
-            {
-                let mut s = store_rc.borrow_mut();
-                if let Some(idx) = s.command_history().iter().position(|c| c == cmd.as_str()) {
-                    s.remove_command_history(idx);
-                    let _ = s.save();
-                }
-            }
-            if let Some(w) = weak.upgrade() {
-                let s = store_rc.borrow();
-                w.set_command_history(history_model(&s));
-                set_history_view(&w, &s, &hist_query.borrow());
-            }
         });
     }
     // Runtime-only collapse state for quick-command groups (#55) — like the

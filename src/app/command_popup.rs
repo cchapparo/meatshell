@@ -139,6 +139,7 @@ pub(super) fn wire(window: &AppWindow) {
                 .iter()
                 .any(|t| t.id == w.get_active_tab_id() && t.kind == "terminal")
         {
+            w.invoke_reload_command_history();
             w.set_command_popup_tab(w.get_active_tab_id());
             w.set_command_popup_quick(false);
             w.set_command_popup_query("".into());

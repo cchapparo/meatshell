@@ -2,7 +2,16 @@ use std::path::PathBuf;
 
 use super::ConfigFile;
 
+#[derive(Clone, Debug)]
+pub(crate) enum HistoryChange {
+    Record(String),
+    Remove(String),
+    Clear,
+}
+
 pub struct ConfigStore {
+    /// Operations not yet durably written; retry them with the next history write.
+    pub(crate) pending_history: std::cell::RefCell<Vec<HistoryChange>>,
     pub(crate) path: PathBuf,
     pub(crate) backup_dir: Option<PathBuf>,
     pub(crate) cache: ConfigFile,

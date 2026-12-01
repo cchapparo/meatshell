@@ -531,18 +531,8 @@ pub(super) fn apply_session_event_to_window(
             enqueue_mfa_prompt(win, window_id, session_id, host, prompt, echo, responder);
         }
         SessionEvent::CommandRan(cmd) => {
-            // A command typed directly in the terminal, captured via the shell
-            // hook (#113). Record it in the same command-box history, reusing the
-            // de-dup/move-to-end logic, and refresh the model.
             HISTORY_STORE.with(|s| {
-                if let Some(store) = s.borrow().as_ref() {
-                    {
-                        let mut st = store.borrow_mut();
-                        st.push_command_history(cmd);
-                        let _ = st.save();
-                    }
-                    win.set_command_history(history_model(&store.borrow()));
-                }
+                if let Some(store) = s.borrow().as_ref() { record_history(win, store, cmd); }
             });
         }
     }

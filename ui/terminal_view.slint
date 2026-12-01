@@ -345,6 +345,7 @@ export component TerminalView inherits Rectangle {
     // fed from Rust); send-to-all is a per-tab toggle.
     in property <[QuickCmd]> quick-commands;
     in property <[string]> command-history;   // oldest first (newest last, #113)
+    in property <string> history-save-error;
     in property <[string]> history-view;       // filtered dropdown, oldest first (newest last, #101)
     // Same rows as history-view, one line each for display (#419). Actions
     // (run / copy / delete / recall) keep using the raw history-view strings.
@@ -393,6 +394,7 @@ export component TerminalView inherits Rectangle {
     callback copy-text(string);                // copy a history command to clipboard (#96)
     callback delete-history(int /* index */);  // remove a history entry (#96)
     callback delete-history-cmd(string /* cmd */); // remove a history entry by command (#101)
+    callback reload-command-history();
     callback search-history(string /* query */);   // filter the history dropdown (#101)
 
     callback send-key(string, bool, bool, bool);
@@ -614,6 +616,7 @@ export component TerminalView inherits Rectangle {
     // is recreated empty because the `if` subtree is destroyed on close (#101).
     changed history-open => {
         if (root.history-open) {
+            root.reload-command-history();
             if (!root.history-autocomplete) { root.search-history(""); }
             // List is oldest→newest (#101): default-select the newest entry.
             root.history-selected = root.history-view.length > 0
@@ -1984,6 +1987,10 @@ export component TerminalView inherits Rectangle {
                 VerticalLayout {
                     padding: 4px;
                     spacing: 4px;
+                    if root.history-save-error != "" : Text {
+                        text: root.history-save-error; color: Theme.danger;
+                        font-size: Theme.fs-xs; wrap: word-wrap; height: 36px;
+                    }
                     // History list fills the popup; the search box is pinned at the
                     // bottom (next to the command input) so it stays in a fixed,
                     // easy-to-find spot no matter how tall the list is (#131).

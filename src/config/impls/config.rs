@@ -565,6 +565,7 @@ impl ConfigStore {
         let store = Self {
             path,
             disk_snapshot,
+            pending_history: std::cell::RefCell::new(Vec::new()),
             backup_dir,
             cache,
             key,
@@ -1316,17 +1317,6 @@ impl ConfigStore {
         }
     }
 
-    /// Remove a single command-history entry by storage index (#96).
-    pub fn remove_command_history(&mut self, index: usize) {
-        if index < self.cache.command_history.len() {
-            self.cache.command_history.remove(index);
-        }
-    }
-
-    pub fn clear_command_history(&mut self) {
-        self.cache.command_history.clear();
-    }
-
     /// Collapse the resource sidebar on startup (default false) (#78).
     pub fn collapse_sidebar_default(&self) -> bool {
         self.cache.collapse_sidebar_default
@@ -2015,11 +2005,12 @@ impl ConfigStore {
         fs::rename(&tmp, &self.path)
             .with_context(|| format!("failed to finalise {}", self.path.display()))?;
         *self.disk_snapshot.borrow_mut() = Some(raw.clone());
+        self.pending_history.borrow_mut().clear();
         self.sync_backup(&raw);
         Ok(())
     }
 
-    fn sync_backup(&self, raw: &str) {
+    pub(super) fn sync_backup(&self, raw: &str) {
         let Some(backup_dir) = &self.backup_dir else {
             return;
         };
@@ -2158,6 +2149,7 @@ mod tests {
         ConfigStore {
             path,
             backup_dir: None,
+            pending_history: std::cell::RefCell::new(Vec::new()),
             disk_snapshot: std::cell::RefCell::new(None),
             cache: ConfigFile::default(),
             key: [7u8; 32],
@@ -2589,6 +2581,7 @@ mod tests {
         let store = ConfigStore {
             path: primary.join("sessions.json"),
             backup_dir: Some(backup.clone()),
+            pending_history: std::cell::RefCell::new(Vec::new()),
             disk_snapshot: std::cell::RefCell::new(read_config_snapshot(&primary.join("sessions.json")).unwrap()),
             cache: ConfigFile {
                 sessions: vec![sample_session("new")],
@@ -3002,14 +2995,14 @@ pub fn configure_profile(args: &mut Vec<String>) -> Result<()> {
 
 /// The OS releases this lock even after a crash. Keep the file on disk so
 /// concurrent processes always lock the same inode/file object.
-fn lock_config(path: &Path) -> Result<fs::File> {
+pub(super) fn lock_config(path: &Path) -> Result<fs::File> {
     let file = fs::OpenOptions::new().read(true).write(true).create(true)
         .open(path.with_extension("json.lock"))?;
     fs2::FileExt::lock_exclusive(&file).context("cannot lock configuration")?;
     Ok(file)
 }
 
-fn read_config_snapshot(path: &Path) -> Result<Option<String>> {
+pub(super) fn read_config_snapshot(path: &Path) -> Result<Option<String>> {
     match fs::read_to_string(path) {
         Ok(raw) => Ok(Some(raw)),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -3028,6 +3021,7 @@ mod profile_safety_tests {
         let mut current = ConfigStore {
             path: dir.join("sessions.json"), backup_dir: None,
             cache: ConfigFile::default(), key: [1; 32],
+            pending_history: std::cell::RefCell::new(Vec::new()),
             disk_snapshot: std::cell::RefCell::new(None),
         };
         current.cache.sessions.push(Session::new_empty());
@@ -3035,6 +3029,7 @@ mod profile_safety_tests {
         let stale = ConfigStore {
             path: current.path.clone(), backup_dir: None,
             cache: current.cache.clone(), key: current.key,
+            pending_history: std::cell::RefCell::new(Vec::new()),
             disk_snapshot: std::cell::RefCell::new(current.disk_snapshot.borrow().clone()),
         };
         current.cache.sessions.push(Session::new_empty());

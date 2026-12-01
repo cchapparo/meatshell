@@ -159,6 +159,7 @@ impl ConfigStore {
             path: self.path.clone(),
             backup_dir: self.backup_dir.clone(),
             cache: self.cache.clone(),
+            pending_history: std::cell::RefCell::new(Vec::new()),
             disk_snapshot: std::cell::RefCell::new(self.disk_snapshot.borrow().clone()),
             key: self.key,
         };
@@ -175,6 +176,7 @@ impl ConfigStore {
         if added > 0 {
             candidate.save()?;
             self.cache = candidate.cache;
+            self.pending_history.borrow_mut().clear();
             *self.disk_snapshot.borrow_mut() = candidate.disk_snapshot.into_inner();
         }
         Ok((added, skipped))
@@ -185,6 +187,7 @@ impl ConfigStore {
         if !dry_run && summary.added > 0 {
             candidate.save()?;
             self.cache = candidate.cache;
+            self.pending_history.borrow_mut().clear();
             *self.disk_snapshot.borrow_mut() = candidate.disk_snapshot.into_inner();
         }
         Ok(summary)
@@ -329,6 +332,7 @@ impl ConfigStore {
             path: self.path.clone(),
             backup_dir: self.backup_dir.clone(),
             cache: self.cache.clone(),
+            pending_history: std::cell::RefCell::new(Vec::new()),
             disk_snapshot: std::cell::RefCell::new(self.disk_snapshot.borrow().clone()),
             key: self.key,
         };

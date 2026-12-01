@@ -109,19 +109,20 @@ fn sidebar_resource_rows_stay_compact_when_local_or_remote_panel_grows() {
         slint::platform::set_platform(Box::new(Backend(window.clone()))).unwrap();
         let ui = AppWindow::new().unwrap();
         ui.set_ui_font_family(resolve_ui_font_family());
-        ui.set_cpu_percent(0.5);
-        ui.set_mem_percent(0.5);
-        ui.set_swap_percent(0.5);
-        ui.set_mem_detail("11.0G/32G".into());
-        ui.set_swap_detail("1.0G/2.0G".into());
+        slint::select_bundled_translation("zh").unwrap();
+        ui.set_cpu_percent(0.18);
+        ui.set_mem_percent(0.24);
+        ui.set_swap_percent(0.0);
+        ui.set_mem_detail(format_mem(3789, 15974).into());
+        ui.set_swap_detail(format_mem(0, 1024).into());
         ui.show().unwrap();
 
         for dark in [false, true] {
             ui.set_dark_mode(dark);
-            let colors = if dark {
-                [[74, 144, 226], [78, 201, 176], [226, 168, 74]]
+            let (border, cpu, memory, empty) = if dark {
+                ([67,116,81], [53,101,68], [118,80,53], [27,29,35])
             } else {
-                [[0, 113, 227], [52, 199, 89], [255, 159, 10]]
+                ([148,195,148], [173,220,173], [253,210,174], [251,251,251])
             };
             for remote in [false, true] {
                 ui.set_resource_title(
@@ -142,7 +143,7 @@ fn sidebar_resource_rows_stay_compact_when_local_or_remote_panel_grows() {
                             edge: "left".into(),
                             x: 0.0,
                             y: 0.0,
-                            w: 320.0,
+                            w: 298.0,
                             h: height as f32,
                         },
                     ])));
@@ -155,19 +156,6 @@ fn sidebar_resource_rows_stay_compact_when_local_or_remote_panel_grows() {
                             r.render(&mut pixels, 1200);
                         });
                     }
-                    let positions: Vec<_> = colors
-                        .iter()
-                        .map(|color| {
-                            let rows: Vec<_> = (0..height as usize)
-                                .filter(|y| {
-                                    let p = pixels[y * 1200 + 40];
-                                    [p.r, p.g, p.b] == *color
-                                })
-                                .collect();
-                            assert_eq!(rows.len(), 8, "each resource bar must remain 8px tall");
-                            rows[0]
-                        })
-                        .collect();
                     if let Ok(dir) = std::env::var("MEATSHELL_SIDEBAR_SCREENSHOTS") {
                         let raw: Vec<u8> = pixels.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
                         image::save_buffer(
@@ -180,13 +168,27 @@ fn sidebar_resource_rows_stay_compact_when_local_or_remote_panel_grows() {
                         )
                         .unwrap();
                     }
+                    let rgb = |x: usize, y: usize| {
+                        let p = pixels[y * 1200 + x];
+                        [p.r, p.g, p.b]
+                    };
+                    let y = (0..200).find(|&y| rgb(66,y) == border).expect("CPU frame");
+                    let positions = [y, y + 25, y + 50];
+                    for (row, ink, filled) in [(y, cpu, 38), (y+25, memory, 51), (y+50, empty, 0)] {
+                        // Test across the track above the text baseline.
+                        let count = (64..276).filter(|&x| rgb(x, row+1) == ink).count();
+                        if filled == 0 {
+                            assert_eq!(count, 212, "zero swap should have an empty track");
+                        } else {
+                            assert_eq!(count, filled-1, "fill width should follow its fraction");
+                        }
+                        assert_ne!(rgb(275, row), empty);
+                        assert_eq!(rgb(275, row+17), empty);
+                        assert_eq!(rgb(275, row+18), rgb(275,row), "19px square frame");
+                    }
                     assert!(
                         positions[0] < 170,
                         "CPU bar is too far below its heading: {positions:?}"
-                    );
-                    assert!(
-                        positions.windows(2).all(|p| p[1] - p[0] <= 42),
-                        "resource rows expanded into empty space: {positions:?}"
                     );
                     if let Some(previous) = &previous_positions {
                         assert_eq!(
@@ -353,14 +355,14 @@ fn sidebar_process_summary_tracks_sort_session_disconnect_and_live_updates() {
                 button: slint::platform::PointerEventButton::Left,
             });
         };
-        click(50.0, 258.0);
+        click(50.0, 242.0);
         render();
         assert_eq!(ui.get_top_proc_sort(), "mem");
         assert_eq!(
             ui.get_top_procs().row_data(0).unwrap().command,
             "memory-hog"
         );
-        click(110.0, 258.0);
+        click(110.0, 242.0);
         render();
         assert_eq!(ui.get_top_proc_sort(), "cpu");
         assert_eq!(

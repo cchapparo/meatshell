@@ -29,66 +29,73 @@ export struct NetworkHistory {
 }
 
 // --- StatRow ---------------------------------------------------------------
-// One resource metric: label + percentage + used/total on the first line, a
-// slim bar underneath. Keeping the numbers out of the bar keeps both legible
-// and lets the bar use the full width.
-component StatRow inherits VerticalLayout {
+// A single-line meter: label outside, percentage and capacity inside the track.
+component StatRow inherits Rectangle {
     in property <string> label;
-    in property <float> percent; // 0.0 .. 1.0
-    in property <string> detail; // "used/total"; empty hides it
-    in property <brush> bar-color: Theme.accent;
-
-    padding-left: 4px;
-    padding-right: 4px;
-    spacing: 4px;
-    // Keep the row at its natural height; otherwise the toolbar's stretch
-    // distributes slack space inside the row and pushes the bar away.
+    in property <float> percent;
+    in property <string> detail;
+    in property <color> fill-color;
+    in property <color> fill-border;
+    private property <length> text-size: 14px * Theme.ui-scale;
+    height: 19px * Theme.ui-scale;
     vertical-stretch: 0;
-    alignment: start;
 
-    HorizontalLayout {
-        spacing: 8px;
-
-        Text {
-            text: label;
-            color: Theme.text-secondary;
-            font-size: Theme.fs-sm;
-            vertical-alignment: center;
-            overflow: elide;
-        }
-
-        Text {
-            text: Math.round(percent * 100) + "%";
-            color: Theme.text-primary;
-            font-size: Theme.fs-sm;
-            font-weight: 600;
-            vertical-alignment: center;
-        }
-
-        Rectangle { horizontal-stretch: 1; } // spacer: detail hugs the right
-
-        Text {
-            text: detail;
-            color: Theme.text-muted;
-            font-size: Theme.fs-xs;
-            vertical-alignment: center;
-            horizontal-alignment: right;
-        }
+    // Share a label gutter across all rows, including wider translations.
+    label-measure := Text {
+        visible: false;
+        text: @tr("Memory");
+        font-size: root.text-size;
     }
-
-    Rectangle {
-        height: 8px;
-        border-radius: 2px;
-        background: Theme.bg-root;
-
+    private property <length> gutter: max(43px * Theme.ui-scale, label-measure.preferred-width + 3px);
+    Text {
+        x: 0px;
+        width: root.gutter;
+        text: root.label;
+        color: Theme.dark ? Theme.text-primary : #141414;
+        font-size: root.text-size;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    track := Rectangle {
+        x: root.gutter;
+        width: max(0px, parent.width - self.x - 1px);
+        height: parent.height;
+        background: Theme.dark ? Theme.border-strong : #d3d3d3;
         Rectangle {
+            x: 1px; y: 1px;
+            width: max(0px, parent.width - 2px); height: parent.height - 2px;
+            background: Theme.dark ? Theme.bg-root : #fbfbfb;
+        }
+        // Draw the tinted frame through the filled part, as in the reference.
+        Rectangle {
+            x: 0px; y: 0px;
+            width: floor(parent.width * clamp(root.percent, 0, 1) / 1px) * 1px;
             height: parent.height;
-            x: 0;
-            y: 0;
-            width: parent.width * clamp(percent, 0.0, 1.0);
-            background: bar-color;
-            border-radius: 2px;
-            animate width { duration: 500ms; easing: ease-out; }
+            background: root.fill-border;
+            Rectangle {
+                x: 1px; y: 1px;
+                width: max(0px, parent.width - (root.percent >= 1 ? 2px : 1px));
+                height: parent.height - 2px;
+                background: root.fill-color;
+            }
+        }
+        HorizontalLayout {
+            padding-left: 6px; padding-right: 5px;
+            Text {
+                text: round(clamp(root.percent, 0, 1) * 100) + "%";
+                color: Theme.dark ? Theme.text-primary : #646464;
+                font-size: root.text-size;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.detail;
+                horizontal-stretch: 1;
+                color: Theme.dark ? Theme.text-primary : #646464;
+                font-size: root.text-size;
+                horizontal-alignment: right;
+                vertical-alignment: center;
+                overflow: elide;
+            }
         }
     }
 }
@@ -578,9 +585,9 @@ component StatsBlock inherits VerticalLayout {
                    horizontal-alignment: center; vertical-alignment: center; }
         }
     }
-    StatRow { label: "CPU"; percent: root.cpu-percent; detail: ""; bar-color: Theme.accent; }
-    StatRow { label: @tr("Memory"); percent: root.mem-percent; detail: root.mem-detail; bar-color: Theme.success; }
-    StatRow { label: @tr("Swap"); percent: root.swap-percent; detail: root.swap-detail; bar-color: Theme.warning; }
+    StatRow { label: "CPU"; percent: root.cpu-percent; detail: ""; fill-color: Theme.dark ? #356544 : #addcad; fill-border: Theme.dark ? #437451 : #94c394; }
+    StatRow { label: @tr("Memory"); percent: root.mem-percent; detail: root.mem-detail; fill-color: Theme.dark ? #765035 : #fdd2ae; fill-border: Theme.dark ? #875e40 : #e9be9a; }
+    StatRow { label: @tr("Swap"); percent: root.swap-percent; detail: root.swap-detail; fill-color: Theme.dark ? #405d76 : #c0d8eb; fill-border: Theme.dark ? #526e85 : #a9bfd1; }
 }
 
 // Dual network graph (active tab on top, local below).

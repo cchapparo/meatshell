@@ -119,6 +119,9 @@ pub fn format_mem(used_mib: u64, total_mib: u64) -> String {
             format!("{g:.1}")
         }
     }
+    if used_mib == 0 {
+        return format!("0/{}G", gib(total_mib));
+    }
     format!("{}G/{}G", gib(used_mib), gib(total_mib))
 }
 

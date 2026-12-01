@@ -377,6 +377,40 @@ fn detached_windows_share_cancel_keys_and_editor_guards_unsaved_changes() {
     .unwrap();
 }
 
+fn wire_fixture_sessions(
+    ui: &AppWindow,
+    store: Rc<RefCell<ConfigStore>>,
+    sessions: Rc<VecModel<SessionInfo>>,
+) {
+    wire_session_callbacks(
+        ui,
+        99,
+        store,
+        Rc::new(WindowRegistry::default()),
+        sessions,
+        Default::default(),
+        Default::default(),
+        Rc::new(RefCell::new(crate::layout::Layout::new(vec![], "".into()))),
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        Arc::new(Runtime::new().unwrap()),
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        Default::default(),
+        Rc::new(EditorWindow::new().unwrap()),
+    );
+}
+
 // Coordinates below are measured with the Windows UI font in a fixed-size fixture.
 #[cfg(windows)]
 #[test]
@@ -404,33 +438,7 @@ fn saved_secret_reveal_flows_through_the_real_app_window() {
         inner.jump_session_id = "a".into();
         store.borrow_mut().cache.sessions.extend([outer, inner]);
         store.borrow_mut().cache.sessions[0].jump_session_id = "b".into();
-        wire_session_callbacks(
-            &ui,
-            99,
-            store.clone(),
-            Rc::new(WindowRegistry::default()),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-            Rc::new(RefCell::new(crate::layout::Layout::new(vec![], "".into()))),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-            Arc::new(Runtime::new().unwrap()),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-            Rc::new(EditorWindow::new().unwrap()),
-        );
+        wire_fixture_sessions(&ui, store.clone(), Default::default());
         ui.invoke_edit_session(saved.id.clone().into());
         let render = || {
             slint::platform::update_timers_and_animations();
@@ -680,7 +688,7 @@ fn quick_command_editor_drag_resizes_the_field() {
 #[test]
 fn quick_connect_select_search_activate_and_restore() {
     std::thread::spawn(|| {
-        let (main, _, windows) = host();
+        let (main, main_surface, windows) = host();
         let popup = QuickConnectWindow::new().unwrap();
         let sessions = Rc::new(VecModel::from(vec![
             SessionInfo {
@@ -706,12 +714,13 @@ fn quick_connect_select_search_activate_and_restore() {
             path.clone(),
             vec![],
         )));
+        wire_fixture_sessions(&main, store.clone(), sessions.clone());
         quick_connect::wire(&main, &popup, store.clone(), sessions);
         let connected = Rc::new(RefCell::new(Vec::new()));
         let received = connected.clone();
         main.on_connect_session(move |id| received.borrow_mut().push(id.to_string()));
         main.invoke_open_quick_connect();
-        let surface = windows.borrow().last().unwrap().clone();
+        let surface = windows.borrow()[1].clone();
         surface.set_size(slint::PhysicalSize::new(1000, 850));
         settle(&surface);
         assert!(popup.window().is_visible());
@@ -723,6 +732,42 @@ fn quick_connect_select_search_activate_and_restore() {
         }
         assert_eq!(popup.get_query(), "two");
         assert_eq!(popup.get_rows().row_data(0).unwrap().id, "b");
+        let title_height = if cfg!(target_os = "macos") { 28. } else { 0. };
+        let click = |x, y| {
+            let position = slint::LogicalPosition::new(x, y);
+            surface.dispatch_event(WindowEvent::PointerPressed {
+                position,
+                button: PointerEventButton::Left,
+            });
+            surface.dispatch_event(WindowEvent::PointerReleased {
+                position,
+                button: PointerEventButton::Left,
+            });
+        };
+        if cfg!(target_os = "macos") {
+            click(950., 20.);
+            assert!(
+                !main.get_dialog_open(),
+                "title strip must be clear of toolbar controls"
+            );
+        }
+        click(950., title_height + 24.);
+        assert!(main.get_dialog_open());
+        assert!(!popup.window().is_visible());
+        settle(&main_surface);
+        key(&main_surface, Key::Escape);
+        assert!(!main.get_dialog_open());
+        assert!(popup.window().is_visible());
+        assert_eq!(popup.get_group(), "east");
+        assert_eq!(popup.get_query(), "two");
+        assert_eq!(
+            popup
+                .get_rows()
+                .row_data(popup.get_selected() as usize)
+                .unwrap()
+                .id,
+            "b"
+        );
         assert!(connected.borrow().is_empty());
         key(&surface, Key::Return);
         assert_eq!(&*connected.borrow(), &["b"]);
@@ -741,27 +786,22 @@ fn quick_connect_select_search_activate_and_restore() {
         main.invoke_open_quick_connect();
         assert_eq!(popup.get_selected(), 1);
         settle(&surface);
-        let click = |x, y| {
-            let position = slint::LogicalPosition::new(x, y);
-            surface.dispatch_event(WindowEvent::PointerPressed {
-                position,
-                button: PointerEventButton::Left,
-            });
-            surface.dispatch_event(WindowEvent::PointerReleased {
-                position,
-                button: PointerEventButton::Left,
-            });
-        };
-        click(230., 93.);
+        click(230., title_height + 93.);
         assert_eq!(
             popup.get_selected(),
             0,
             "single click selects the first row"
         );
         assert_eq!(connected.borrow().len(), 1);
-        click(230., 93.);
+        click(230., title_height + 93.);
         assert_eq!(&*connected.borrow(), &["b", "a"]);
         assert!(!popup.window().is_visible());
+        main.invoke_new_session_clicked();
+        main.invoke_session_dialog_cancel();
+        assert!(
+            !popup.window().is_visible(),
+            "a separately opened editor must not summon the picker"
+        );
         let saved: crate::config::ConfigFile =
             serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(saved.quick_connect.session, "a");

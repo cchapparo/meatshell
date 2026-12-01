@@ -903,6 +903,7 @@ export component AppWindow inherits Window {
     in-out property <bool> welcome-as-sidebar: false;
     callback open-quick-connect();
     callback refresh-quick-connect();
+    callback quick-connect-editor-finished(bool /* cancelled */);
     in-out property <bool> update-check-enabled: true;   // startup new-version check (#184)
     callback set-update-check-enabled(bool);       // apply + persist
     in-out property <bool> mcp-enabled: true;

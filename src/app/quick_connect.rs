@@ -121,12 +121,27 @@ fn restore_geometry(
     ));
 }
 
+fn show_picker(picker: &QuickConnectWindow) {
+    if !picker.window().is_visible() {
+        if let Err(e) = picker.show() {
+            tracing::warn!("show quick connect: {e}");
+            return;
+        }
+    }
+    picker.window().with_winit_window(|native| {
+        native.set_minimized(false);
+        native.focus_window();
+    });
+    picker.invoke_focus_search();
+}
+
 pub(super) fn wire(
     main: &AppWindow,
     picker: &QuickConnectWindow,
     store: Rc<RefCell<ConfigStore>>,
     sessions: Rc<VecModel<SessionInfo>>,
 ) {
+    picker.set_is_mac(cfg!(target_os = "macos"));
     let all = sessions.clone();
     picker.on_group_empty(move |g| !all.iter().any(|r| r.group == g && !r.id.is_empty()));
     let weak = picker.as_weak();
@@ -160,16 +175,8 @@ pub(super) fn wire(
             p.set_group(prefs.group.clone().into());
             refresh(&p, &sessions, &prefs.session);
             restore_geometry(&w, &p, &prefs);
-            if let Err(e) = p.show() {
-                tracing::warn!("show quick connect: {e}");
-                return;
-            }
         }
-        p.window().with_winit_window(|native| {
-            native.set_minimized(false);
-            native.focus_window();
-        });
-        p.invoke_focus_search();
+        show_picker(&p);
     });
     let weak = picker.as_weak();
     picker.on_close_window(move || {
@@ -217,6 +224,19 @@ pub(super) fn wire(
             main.invoke_connect_session(id);
         }
     });
+    let return_after_new = Rc::new(Cell::new(false));
+    let pending = return_after_new.clone();
+    let weak = picker.as_weak();
+    let owner = main.as_weak();
+    main.on_quick_connect_editor_finished(move |cancelled| {
+        if pending.replace(false) && cancelled {
+            if let (Some(p), Some(w)) = (weak.upgrade(), owner.upgrade()) {
+                sync_appearance(&w, &p);
+                p.invoke_refresh();
+                show_picker(&p);
+            }
+        }
+    });
     let owner = main.as_weak();
     let weak = picker.as_weak();
     picker.on_manage(move |action, id, group| {
@@ -248,6 +268,7 @@ pub(super) fn wire(
                     "edit" => main.invoke_edit_session(id),
                     "new" => {
                         main.invoke_new_session_clicked();
+                        return_after_new.set(main.get_dialog_open());
                         if !is_reserved_session_group(group.as_str()) && group != "agents" {
                             main.set_dialog_group(group);
                         }

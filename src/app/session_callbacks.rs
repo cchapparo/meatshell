@@ -858,6 +858,7 @@ pub(super) fn wire_session_callbacks(
             registry.broadcast_config_changed();
             if let Some(w) = weak.upgrade() {
                 w.set_dialog_open(false);
+                w.invoke_quick_connect_editor_finished(false);
             }
         });
     }
@@ -1085,9 +1086,8 @@ pub(super) fn wire_session_callbacks(
         window.on_session_dialog_cancel(move || {
             if let Some(w) = weak.upgrade() {
                 session_editor::stop_test(&w, window_id, &active_test);
-            }
-            if let Some(w) = weak.upgrade() {
                 w.set_dialog_open(false);
+                w.invoke_quick_connect_editor_finished(true);
             }
         });
     }

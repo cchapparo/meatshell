@@ -247,6 +247,18 @@ fn network_graph_renders_both_directions_at_48px_and_inspects_real_samples() {
             assert_eq!(orange_right.len(), 72);
             assert_eq!(green_right.len(), 24);
             let top = orange_left[0];
+            // Every separator has the same 60% background coverage, including
+            // cells whose widths round differently in this 249px / 60 layout.
+            let background = if dark { [27,29,35] } else { [245,245,247] };
+            for i in 0..NET_HISTORY_LEN {
+                let edge = (51.0 + ((i + 1) as f64 * 249.0 / NET_HISTORY_LEN as f64).round()) as usize - 1;
+                let pixel = pixels[(top + 6) * 1200 + edge];
+                for (value, (color, bg)) in [pixel.r,pixel.g,pixel.b].into_iter().zip(orange.into_iter().zip(background)) {
+                    let expected = color as f32 * 0.4 + bg as f32 * 0.6;
+                    assert!((value as f32 - expected).abs() <= 2.0,
+                        "separator {i} must retain 0.6px visual coverage, got {value}, expected {expected}");
+                }
+            }
             assert_eq!(
                 green_left[0],
                 top + 12,
@@ -266,6 +278,32 @@ fn network_graph_renders_both_directions_at_48px_and_inspects_real_samples() {
             });
             assert!(render() == pixels, "leaving the plot restores live values");
         }
+        // Retina uses two physical pixels for each logical pixel. The same
+        // 0.6px coverage should remain visible at every separator there too.
+        window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 2.0 });
+        window.set_size(slint::PhysicalSize::new(2400, 1800));
+        let mut retina = vec![slint::Rgb8Pixel::default(); 2400 * 1800];
+        for _ in 0..4 {
+            slint::platform::update_timers_and_animations();
+            window.request_redraw();
+            window.draw_if_needed(|r| { r.render(&mut retina, 2400); });
+        }
+        let orange = [217,155,118];
+        let top = (0..1800).find(|y| {
+            let p = retina[y * 2400 + 180]; [p.r,p.g,p.b] == orange
+        }).expect("Retina graph must render the upload segment");
+        for i in 0..NET_HISTORY_LEN {
+            let end = (51.0 + ((i + 1) as f64 * 249.0 / NET_HISTORY_LEN as f64).round()) as usize * 2;
+            for x in [end - 2, end - 1] {
+                let p = retina[(top + 12) * 2400 + x];
+                for (value, (color, bg)) in [p.r,p.g,p.b].into_iter().zip(orange.into_iter().zip([27,29,35])) {
+                    let expected = color as f32 * 0.4 + bg as f32 * 0.6;
+                    assert!((value as f32 - expected).abs() <= 2.0, "Retina separator {i} lost its fractional coverage");
+                }
+            }
+        }
+        window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.0 });
+        window.set_size(slint::PhysicalSize::new(1200, 900));
         ui.set_active_tab_id("welcome".into());
         crate::app::sidebar::refresh_sidebar(&ui, &statuses, &local, &history);
         assert_eq!(

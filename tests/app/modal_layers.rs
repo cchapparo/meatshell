@@ -607,3 +607,72 @@ fn saved_secret_reveal_flows_through_the_real_app_window() {
     .join()
     .unwrap();
 }
+
+#[test]
+fn quick_command_editor_drag_resizes_the_field() {
+    std::thread::spawn(|| {
+        let (ui, window, _) = host();
+        ui.set_lang_en(true);
+        ui.set_qcm_edit_index(0);
+        ui.set_qcm_name("sample".into());
+        ui.set_qcm_command("echo first\necho second".into());
+        ui.set_quick_cmd_manage_open(true);
+        settle(&window);
+        let editor_corner = || {
+            let mut pixels = vec![slint::Rgb8Pixel::default(); 1000 * 850];
+            window.request_redraw();
+            window.draw_if_needed(|r| {
+                r.render(&mut pixels, 1000);
+            });
+            // Sample the empty center, then find the two edges of the editor.
+            // Button label widths and font metrics vary between platforms.
+            let pixel = |x: usize, y: usize| pixels[y * 1000 + x];
+            let inside = pixel(400, 390);
+            let right = (401..1000).find(|&x| pixel(x, 390) != inside).unwrap();
+            let bottom = (391..850).find(|&y| pixel(400, y) != inside).unwrap();
+            slint::LogicalPosition::new(right as f32 - 6., bottom as f32 - 6.)
+        };
+        let start = editor_corner();
+        let end = slint::LogicalPosition::new(start.x + 45., start.y + 75.);
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position: start,
+            button: PointerEventButton::Left,
+        });
+        window.dispatch_event(WindowEvent::PointerMoved { position: end });
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position: end,
+            button: PointerEventButton::Left,
+        });
+        settle(&window);
+        let corner = editor_corner();
+        assert!((corner.x - end.x).abs() <= 1. && (corner.y - end.y).abs() <= 1.);
+        assert_eq!(ui.get_qcm_command(), "echo first\necho second");
+
+        // Click Save on the expanded form and check what the callback receives.
+        let saved = Rc::new(RefCell::new(None));
+        let result = saved.clone();
+        ui.on_save_quick_command(move |index, name, command, _, _| {
+            *result.borrow_mut() = Some((index, name, command));
+        });
+        let save =
+            slint::LogicalPosition::new(500. + ui.get_qcm_dialog_width() / 2. - 38., start.y - 54.);
+        for event in [
+            WindowEvent::PointerPressed {
+                position: save,
+                button: PointerEventButton::Left,
+            },
+            WindowEvent::PointerReleased {
+                position: save,
+                button: PointerEventButton::Left,
+            },
+        ] {
+            window.dispatch_event(event);
+        }
+        assert_eq!(
+            *saved.borrow(),
+            Some((0, "sample".into(), "echo first\necho second".into()))
+        );
+    })
+    .join()
+    .unwrap();
+}

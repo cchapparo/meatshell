@@ -691,6 +691,7 @@ export component AppWindow inherits Window {
     in-out property <bool> quick-cmd-manage-open: false;  // manage dialog
     in-out property <length> qcm-dialog-width: 560px;
     in-out property <length> qcm-dialog-height: 560px;
+    in-out property <length> qcm-editor-height: 72px;
     property <bool> qcm-dialog-resizing;
     property <length> qcm-resize-base-width;
     property <length> qcm-resize-base-height;
@@ -3908,9 +3909,12 @@ export component AppWindow inherits Window {
                 Text { text: @tr("Command"); color: Theme.text-secondary; font-size: Theme.fs-sm; }
                 HorizontalLayout {
                     spacing: 8px;
-                    Rectangle {
+                    min-height: 54px;
+                    preferred-height: root.qcm-editor-height;
+                    max-height: root.qcm-editor-height;
+                    vertical-stretch: 0;
+                    qcm-editor := Rectangle {
                         horizontal-stretch: 1;
-                        height: 72px;
                         border-radius: Theme.radius-sm;
                         border-width: 1px;
                         border-color: qcm-cmd-in.has-focus ? Theme.accent : Theme.border-subtle;
@@ -3918,10 +3922,10 @@ export component AppWindow inherits Window {
                         clip: true;
                         Flickable {
                             content-width: self.width;
-                            content-height: max(self.height, qcm-cmd-in.preferred-height + 12px);
+                            content-height: max(self.height, qcm-cmd-in.preferred-height + 20px);
                             qcm-cmd-in := TextInput {
                                 x: 8px; y: 6px;
-                                width: parent.width - 16px;
+                                width: parent.width - 22px;
                                 text <=> root.qcm-command;
                                 color: Theme.text-primary;
                                 font-family: Theme.font-mono;
@@ -3932,9 +3936,42 @@ export component AppWindow inherits Window {
                                 wrap: word-wrap;
                             }
                         }
+                        editor-grip := TouchArea {
+                            x: parent.width - self.width; y: parent.height - self.height;
+                            width: 18px; height: 18px; mouse-cursor: nwse-resize;
+                            property <length> start-x;
+                            property <length> start-y;
+                            property <length> start-width;
+                            property <length> start-height;
+                            pointer-event(e) => {
+                                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                                    self.start-x = self.absolute-position.x + self.mouse-x;
+                                    self.start-y = self.absolute-position.y + self.mouse-y;
+                                    self.start-width = qcm-card.width;
+                                    self.start-height = qcm-editor.height;
+                                }
+                            }
+                            moved => {
+                                if (self.pressed) {
+                                    // The centered card grows on both sides when widened.
+                                    root.qcm-dialog-width = clamp(self.start-width + 2 * (self.absolute-position.x + self.mouse-x - self.start-x),
+                                        460px, max(460px, root.width - 32px));
+                                    root.qcm-editor-height = clamp(self.start-height + (self.absolute-position.y + self.mouse-y - self.start-y),
+                                        54px, max(54px, qcm-editor.height + qcm-entries.height - qcm-entries.min-height));
+                                }
+                            }
+                            Path {
+                                x: 3px; y: 3px; width: 12px; height: 12px;
+                                viewbox-width: 12; viewbox-height: 12;
+                                commands: "M2 10 L10 2 M6 10 L10 6";
+                                stroke: editor-grip.has-hover || editor-grip.pressed ? Theme.accent : Theme.text-muted;
+                                stroke-width: 1.5px;
+                            }
+                        }
                     }
                     // Cancel only while editing an existing entry.
                     if root.qcm-edit-index >= 0 : Button {
+                        height: self.preferred-height;
                         text: root.lang-en ? "Cancel" : "取消";
                         clicked => {
                             root.qcm-edit-index = -1;
@@ -3942,6 +3979,7 @@ export component AppWindow inherits Window {
                         }
                     }
                     Button {
+                        height: self.preferred-height;
                         text: root.qcm-edit-index >= 0 ? (root.lang-en ? "Save" : "保存")
                                                        : (root.lang-en ? "Add" : "添加");
                         primary: true;
@@ -3979,7 +4017,8 @@ export component AppWindow inherits Window {
                 Rectangle { height: 1px; background: Theme.border-subtle; }
 
                 // Existing commands list with delete buttons.
-                Flickable {
+                qcm-entries := Flickable {
+                    min-height: 36px;
                     vertical-stretch: 1;
                     content-width: self.width;
                     content-height: max(self.height, qcm-list.preferred-height);

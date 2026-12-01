@@ -19,6 +19,11 @@ on:
 permissions:
   contents: write   # needed to create / update the GitHub Release
 
+# Manual runs may target branches with slashes. Use a single filename component
+# for all packages from a run, while retaining published version-tag filenames.
+env:
+  PACKAGE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || format('dev-{0}', github.run_number) }}
+
 jobs:
   publish-update-manifest:
     name: Publish update manifest
@@ -145,7 +150,7 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: "1"   # no FUSE needed in CI
         run: |
           set -eu
-          VERSION="${GITHUB_REF_NAME:-dev}"
+          VERSION="$PACKAGE_VERSION"
           wget -q -O linuxdeploy \
             https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           wget -q -O linuxdeploy-plugin-appimage \
@@ -173,7 +178,7 @@ jobs:
           mkdir -p target/release
           cp target/${{ matrix.target }}/release/meatshell target/release/meatshell
           # Name it like the other release files: meatshell-v0.7.8-linux-x86_64.deb
-          DEB="target/debian/meatshell-${GITHUB_REF_NAME:-dev}-${{ matrix.name }}.deb"
+          DEB="target/debian/meatshell-${PACKAGE_VERSION}-${{ matrix.name }}.deb"
           mkdir -p target/debian
           cargo deb --no-build --output "$DEB"
           test -f "$DEB"
@@ -183,7 +188,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          VERSION="${GITHUB_REF_NAME:-dev}"
+          VERSION="$PACKAGE_VERSION"
           STAGE="meatshell-${VERSION}-${{ matrix.name }}"
 
           if [ "${{ runner.os }}" = "macOS" ]; then
@@ -268,7 +273,7 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
-          $VERSION = "$env:GITHUB_REF_NAME"; if (-not $VERSION) { $VERSION = "dev" }
+          $VERSION = $env:PACKAGE_VERSION
           # WiX 3 toolset (candle/light) that cargo-wix drives.
           choco install wixtoolset -y --no-progress
           $candle = Get-ChildItem "C:\Program Files (x86)\WiX Toolset*\bin\candle.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -289,7 +294,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          VERSION="${GITHUB_REF_NAME:-dev}"
+          VERSION="$PACKAGE_VERSION"
           DMG="meatshell-${VERSION}-${{ matrix.name }}.dmg"
           ROOT="$(mktemp -d)/meatshell"
           mkdir -p "$ROOT"
@@ -501,7 +506,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          VERSION="${GITHUB_REF_NAME:-dev}"
+          VERSION="$PACKAGE_VERSION"
           STAGE="meatshell-${VERSION}-linux-aarch64-glibc228"
 
           mkdir "$STAGE"
@@ -597,7 +602,7 @@ jobs:
         shell: bash
         run: |
           set -eu
-          VERSION="${GITHUB_REF_NAME:-dev}"
+          VERSION="$PACKAGE_VERSION"
           STAGE="meatshell-${VERSION}-linux-x86_64-glibc228"
 
           mkdir "$STAGE"

@@ -1327,11 +1327,85 @@ pub(crate) async fn authenticate_session(
     config: Arc<client::Config>,
     events: &UnboundedSender<SessionEvent>,
 ) -> Result<AuthResult> {
-    let (user, password) = match resolve_credentials(session, events).await {
+    let (mut user, mut password) = match resolve_credentials(session, events).await {
         Some(c) => c,
         None => return Ok(AuthResult::Cancelled),
     };
+    loop {
+        let result = authenticate_attempt(
+            handle,
+            jump_handle,
+            remote_forwards,
+            session,
+            jump,
+            config.clone(),
+            events,
+            &user,
+            &password,
+        )
+        .await;
+        let result = match result {
+            Err(e) if e.downcast_ref::<AuthenticationCancelled>().is_some() => {
+                return Ok(AuthResult::Cancelled)
+            }
+            other => other?,
+        };
+        if !matches!(result, AuthResult::Failed) || !matches!(session.auth, AuthMethod::Password) {
+            return Ok(result);
+        }
+        // Never resubmit the rejected password automatically. A fresh transport
+        // is needed by russh after an unsuccessful authentication exchange.
+        disconnect_ssh(handle, "authentication rejected").await;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        if events
+            .send(SessionEvent::CredentialPrompt {
+                session_id: session.id.clone(),
+                host: format!("{}:{}", session.host, session.port),
+                user: user.clone(),
+                need_user: false,
+                need_password: true,
+                rejected_password: Some(crate::config::Secret::new(password.clone())),
+                responder: CredentialResponder::new(tx),
+            })
+            .is_err()
+        {
+            return Ok(AuthResult::Failed);
+        }
+        match rx.await {
+            Ok(Some((u, p, _))) => {
+                user = u;
+                password = p;
+            }
+            _ => return Ok(AuthResult::Cancelled),
+        }
+        let (h, jh, targets) = Box::pin(connect_ssh(session, jump, config.clone(), events)).await?;
+        *handle = h;
+        *jump_handle = jh;
+        *remote_forwards = targets;
+    }
+}
 
+#[derive(Debug)]
+struct AuthenticationCancelled;
+impl std::fmt::Display for AuthenticationCancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("authentication cancelled")
+    }
+}
+impl std::error::Error for AuthenticationCancelled {}
+
+#[allow(clippy::too_many_arguments)]
+async fn authenticate_attempt(
+    handle: &mut Handle<ClientHandler>,
+    jump_handle: &mut Vec<Handle<ClientHandler>>,
+    remote_forwards: &mut RemoteForwardMap,
+    session: &Session,
+    jump: &[Session],
+    config: Arc<client::Config>,
+    events: &UnboundedSender<SessionEvent>,
+    user: &str,
+    password: &str,
+) -> Result<AuthResult> {
     let _ = events.send(SessionEvent::Status(format!(
         "{} {}@{}:{}",
         t("正在认证", "Authenticating"),
@@ -1343,8 +1417,11 @@ pub(crate) async fn authenticate_session(
     let authed = match session.auth {
         AuthMethod::Password => {
             let mut ok = network_stage(
-                &format!("password authentication at {}:{}", session.host, session.port),
-                handle.authenticate_password(&user, password.as_str()),
+                &format!(
+                    "password authentication at {}:{}",
+                    session.host, session.port
+                ),
+                handle.authenticate_password(user, password),
             )
             .await?;
             if !ok {
@@ -1359,8 +1436,8 @@ pub(crate) async fn authenticate_session(
                 *remote_forwards = targets;
                 ok = keyboard_interactive_auth(
                     handle,
-                    &user,
-                    password.as_str(),
+                    user,
+                    password,
                     &session.id,
                     &session.host,
                     events,
@@ -1370,20 +1447,15 @@ pub(crate) async fn authenticate_session(
             }
             ok
         }
-        AuthMethod::KeyboardInteractive => keyboard_interactive_auth(
-            handle,
-            &user,
-            password.as_str(),
-            &session.id,
-            &session.host,
-            events,
-        )
-        .await
-        .context("keyboard-interactive auth failed")?,
+        AuthMethod::KeyboardInteractive => {
+            keyboard_interactive_auth(handle, user, password, &session.id, &session.host, events)
+                .await
+                .context("keyboard-interactive auth failed")?
+        }
         AuthMethod::Key => {
             // An encrypted private key needs its passphrase; we reuse the
             // session's password field for it (empty = unencrypted key) (#90).
-            let pass = password.as_str();
+            let pass = password;
             let keypair = load_session_private_key(session, pass)?;
             // RSA keys must be signed with an explicit SHA-2 hash; every other
             // key type carries its own algorithm, so no override is needed.
@@ -1391,8 +1463,11 @@ pub(crate) async fn authenticate_session(
             let key_with_hash = PrivateKeyWithHashAlg::new(Arc::new(keypair), hash)
                 .context("invalid private key / hash algorithm combination")?;
             network_stage(
-                &format!("public-key authentication at {}:{}", session.host, session.port),
-                handle.authenticate_publickey(&user, key_with_hash),
+                &format!(
+                    "public-key authentication at {}:{}",
+                    session.host, session.port
+                ),
+                handle.authenticate_publickey(user, key_with_hash),
             )
             .await?
         }
@@ -3162,7 +3237,7 @@ where
                     } else {
                         match ask_mfa_prompt(session_id, host, &p.prompt, p.echo, events).await {
                             Some(answer) => responses.push(answer),
-                            None => return Ok(false), // user cancelled
+                            None => return Err(AuthenticationCancelled.into()), // user cancelled
                         }
                     }
                 }
@@ -3285,6 +3360,7 @@ pub(crate) async fn resolve_credentials(
         user: user.clone(),
         need_user,
         need_password,
+        rejected_password: None,
         responder: CredentialResponder::new(tx),
     });
     if sent.is_err() {
@@ -3994,3 +4070,7 @@ mod mfa_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "auth_retry_tests.rs"]
+mod auth_retry_tests;

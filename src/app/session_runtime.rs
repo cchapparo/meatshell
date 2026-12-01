@@ -49,6 +49,10 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
             return;
         }
     };
+    clear_cancelled_credentials(&session.id);
+    for hop in &jump {
+        clear_cancelled_credentials(&hop.id);
+    }
     let (handle, rx) = match session.kind {
         SessionKind::Ssh => spawn_session(
             ctx.runtime.handle(),
@@ -128,13 +132,9 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
         let sftp_route = route.clone();
         let sftp_tab_id = tab_id.to_string();
         sftp_runtime.spawn(async move {
-            // The interactive PTY may never report Connected (stalled
-            // handshake); bound the wait so this bootstrap task cannot
-            // outlive the tab forever.
-            if !matches!(
-                tokio::time::timeout(std::time::Duration::from_secs(30), ready_rx).await,
-                Ok(Ok(()))
-            ) {
+            // Password/host-key prompts can remain open while the user thinks.
+            // Closing the shell drops ready_tx, cancelling this wait naturally.
+            if ready_rx.await.is_err() {
                 return;
             }
             tokio::task::yield_now().await;

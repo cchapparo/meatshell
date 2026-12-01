@@ -1011,6 +1011,7 @@ pub(super) fn wire_session_callbacks(
                                                 user,
                                                 need_user,
                                                 need_password,
+                                                rejected_password,
                                                 responder,
                                             } => enqueue_cred_prompt_scoped(
                                                 &w,
@@ -1021,6 +1022,7 @@ pub(super) fn wire_session_callbacks(
                                                 user,
                                                 need_user,
                                                 need_password,
+                                                rejected_password,
                                                 responder,
                                             ),
                                             SessionEvent::MfaPrompt {

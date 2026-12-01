@@ -858,3 +858,6 @@ msgstr "Current sample"
 
 msgid "Total"
 msgstr "Total"
+
+msgid "Authentication failed. Please enter your password again."
+msgstr "Authentication failed. Please enter your password again."

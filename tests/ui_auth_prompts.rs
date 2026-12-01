@@ -23,11 +23,10 @@ mod i18n {
 // Persistence is deliberately inert: these queue tests never load user config.
 mod config {
     #[derive(Clone, Default)]
-    pub struct Secret;
+    pub struct Secret(String);
     impl Secret {
-        pub fn new(_: String) -> Self {
-            Self
-        }
+        pub fn new(value: String) -> Self { Self(value) }
+        pub fn as_str(&self) -> &str { &self.0 }
     }
 }
 #[derive(Clone, Default)]
@@ -65,6 +64,7 @@ slint::slint! {
         in-out property <bool> cred-need-user;
         in-out property <bool> cred-need-password;
         in-out property <bool> cred-remember;
+        in-out property <bool> cred-retry;
         in-out property <bool> cred-prompt-open;
         in-out property <bool> cred-prompt-is-test;
         in-out property <string> mfa-host;
@@ -157,6 +157,7 @@ fn cancelling_queued_test_does_not_reset_real_credentials_or_mfa() {
             "user".into(),
             false,
             true,
+            None,
             ssh::CredentialResponder::new(real_tx),
         );
         enqueue_cred_prompt_scoped(
@@ -168,6 +169,7 @@ fn cancelling_queued_test_does_not_reset_real_credentials_or_mfa() {
             "user".into(),
             false,
             true,
+            None,
             ssh::CredentialResponder::new(test_tx),
         );
         w.set_cred_password("user-is-still-typing".into());
@@ -219,6 +221,7 @@ fn cancelled_test_credentials_do_not_poison_next_attempt() {
             "user".into(),
             false,
             true,
+            None,
             ssh::CredentialResponder::new(tx),
         );
         resolve_front_cred(&w, 1, false);
@@ -233,6 +236,7 @@ fn cancelled_test_credentials_do_not_poison_next_attempt() {
             "user".into(),
             false,
             true,
+            None,
             ssh::CredentialResponder::new(tx),
         );
         assert!(rx.try_recv().is_err());
@@ -242,5 +246,47 @@ fn cancelled_test_credentials_do_not_poison_next_attempt() {
         abort_test_prompts(&w, 1, 11);
         assert_eq!(rx.try_recv(), Ok(None));
         assert!(!w.get_cred_prompt_open());
+    });
+}
+
+#[test]
+fn rejected_password_reopens_dialog_and_late_sftp_uses_new_answer() {
+    with_ui(|w| {
+        let prompt = |rejected: Option<&str>| {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            enqueue_cred_prompt(&w, 1, "retry".into(), "host:22".into(),
+                "root".into(), false, true,
+                rejected.map(|p| config::Secret::new(p.into())),
+                ssh::CredentialResponder::new(tx));
+            rx
+        };
+        let mut initial = prompt(None);
+        w.set_cred_password("wrong".into());
+        resolve_front_cred(&w, 1, true);
+        assert_eq!(initial.try_recv().unwrap().unwrap().1, "wrong");
+        let mut retry = prompt(Some("wrong"));
+        assert!(w.get_cred_prompt_open());
+        assert!(w.get_cred_retry());
+        assert!(w.get_cred_password().is_empty());
+        let mut duplicate = prompt(Some("wrong"));
+        w.set_cred_password("correct".into());
+        resolve_front_cred(&w, 1, true);
+        assert_eq!(retry.try_recv().unwrap().unwrap().1, "correct");
+        assert_eq!(duplicate.try_recv().unwrap().unwrap().1, "correct");
+        let mut late = prompt(Some("wrong"));
+        assert_eq!(late.try_recv().unwrap().unwrap().1, "correct");
+        assert!(!w.get_cred_prompt_open());
+        let mut again = prompt(Some("correct"));
+        assert!(w.get_cred_prompt_open());
+        resolve_front_cred(&w, 1, false);
+        assert_eq!(again.try_recv(), Ok(None));
+        assert!(!w.get_cred_prompt_open());
+        assert!(w.get_cred_password().is_empty());
+        clear_cancelled_credentials("retry");
+        let mut reconnected = prompt(Some("correct"));
+        assert!(w.get_cred_prompt_open());
+        assert!(reconnected.try_recv().is_err());
+        resolve_front_cred(&w, 1, false);
+        assert_eq!(reconnected.try_recv(), Ok(None));
     });
 }

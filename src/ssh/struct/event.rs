@@ -42,6 +42,8 @@ pub enum SessionEvent {
         user: String,
         need_user: bool,
         need_password: bool,
+        /// Rejected password, redacted in Debug; invalidate only that cached answer.
+        rejected_password: Option<crate::config::Secret>,
         responder: CredentialResponder,
     },
     /// A keyboard-interactive challenge that isn't the account password —

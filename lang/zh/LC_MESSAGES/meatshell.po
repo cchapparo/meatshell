@@ -882,3 +882,6 @@ msgstr "当前柱"
 
 msgid "Total"
 msgstr "合计"
+
+msgid "Authentication failed. Please enter your password again."
+msgstr "认证失败，请重新输入密码。"

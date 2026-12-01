@@ -222,6 +222,16 @@ thread_local! {
         RefCell::new(HashMap::new());
 }
 
+/// A cancelled attempt must not silently cancel a later explicit reconnect.
+pub(super) fn clear_cancelled_credentials(session_id: &str) {
+    CRED_DECIDED.with(|d| {
+        let mut cache = d.borrow_mut();
+        if matches!(cache.get(session_id), Some(None)) {
+            cache.remove(session_id);
+        }
+    });
+}
+
 /// Queue a credential prompt: answer immediately if already decided this run,
 /// merge into an existing pending entry for the same session *in the same
 /// window*, otherwise enqueue (and show it in the owning window if that
@@ -235,6 +245,7 @@ pub(super) fn enqueue_cred_prompt(
     user: String,
     need_user: bool,
     need_password: bool,
+    rejected_password: Option<crate::config::Secret>,
     responder: crate::ssh::CredentialResponder,
 ) {
     enqueue_cred_prompt_scoped(
@@ -246,6 +257,7 @@ pub(super) fn enqueue_cred_prompt(
         user,
         need_user,
         need_password,
+        rejected_password,
         responder,
     );
 }
@@ -260,9 +272,21 @@ pub(super) fn enqueue_cred_prompt_scoped(
     user: String,
     need_user: bool,
     need_password: bool,
+    rejected_password: Option<crate::config::Secret>,
     responder: crate::ssh::CredentialResponder,
 ) {
     if test_id.is_none() {
+        if let Some(rejected) = rejected_password.as_ref() {
+            CRED_DECIDED.with(|d| {
+                let mut cache = d.borrow_mut();
+                // A late SFTP failure must not discard a newer answer supplied
+                // for the terminal, nor undo an explicit cancellation.
+                if matches!(cache.get(&session_id), Some(Some((u, p, _)))
+                    if u == &user && p == rejected.as_str()) {
+                    cache.remove(&session_id);
+                }
+            });
+        }
         if let Some(reply) = CRED_DECIDED.with(|d| d.borrow().get(&session_id).cloned()) {
             responder.respond(reply);
             return;
@@ -287,6 +311,7 @@ pub(super) fn enqueue_cred_prompt_scoped(
             user,
             need_user,
             need_password,
+            retry: rejected_password.is_some(),
             responders: vec![responder],
         });
         show_now
@@ -302,6 +327,7 @@ pub(super) fn show_front_cred(win: &AppWindow, window_id: u64) {
     CRED_QUEUE.with(|q| {
         if let Some(p) = q.borrow().iter().find(|p| p.window_id == window_id) {
             win.set_cred_host(p.host.clone().into());
+            win.set_cred_retry(p.retry);
             win.set_cred_need_user(p.need_user);
             win.set_cred_need_password(p.need_password);
             win.set_cred_user(p.user.clone().into());

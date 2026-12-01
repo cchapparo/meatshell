@@ -967,6 +967,7 @@ export component AppWindow inherits Window {
     in-out property <bool> cred-need-password: false;
     in-out property <string> cred-user;            // username field value
     in-out property <string> cred-password;        // password field value
+    in-out property <bool> cred-retry: false;
     in-out property <bool> cred-remember: false;   // persist to the saved session
     callback cred-accept();                        // use the entered credentials
     callback cred-reject();                        // cancel the connection
@@ -5137,6 +5138,12 @@ export component AppWindow inherits Window {
                     color: Theme.text-secondary;
                     font-family: Theme.font-mono;
                     font-size: Theme.fs-sm;
+                }
+                if root.cred-retry : Text {
+                    text: @tr("Authentication failed. Please enter your password again.");
+                    color: Theme.text-secondary;
+                    font-size: Theme.fs-sm;
+                    wrap: word-wrap;
                 }
                 if root.cred-need-user : LabeledInput {
                     label: @tr("Username");

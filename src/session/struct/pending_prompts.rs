@@ -26,6 +26,7 @@ pub(crate) struct PendingCred {
     pub(crate) user: String,
     pub(crate) need_user: bool,
     pub(crate) need_password: bool,
+    pub(crate) retry: bool,
     pub(crate) responders: Vec<CredentialResponder>,
 }
 

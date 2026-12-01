@@ -11,6 +11,8 @@ export struct DiskInfo {
 export struct NetworkPoint {
     upload: float,
     download: float,
+    up-short: string,
+    down-short: string,
     up-text: string,
     down-text: string,
     total-text: string,
@@ -22,7 +24,7 @@ export struct NetworkHistory {
     points: [NetworkPoint],
     maximum: string,
     middle: string,
-    unit: string,
+    lower: string,
     span: string,
 }
 
@@ -96,6 +98,7 @@ component StatRow inherits VerticalLayout {
 // NIC selector dropdown) over overlaid upload/download bars.
 component NetGraph inherits VerticalLayout {
     in property <bool> compact;
+    in property <bool> local-label;
     in property <string> up-text;
     in property <string> down-text;
     in property <NetworkHistory> history;
@@ -104,11 +107,11 @@ component NetGraph inherits VerticalLayout {
     in property <[string]> ifaces;
     in property <string> selected;
     callback iface-selected(string);
-    private property <brush> upload-fill: Theme.dark ? #d99b76 : #f2b99b;
-    private property <brush> download-fill: Theme.dark ? #92ad76 : #a6b887;
-    private property <brush> overlap-fill: Theme.dark ? #b79b70 : #c8ae84;
-    private property <brush> upload-ink: Theme.dark ? #efb08c : #aa4b18;
-    private property <brush> download-ink: Theme.dark ? #b0cf8b : #396b14;
+    private property <brush> upload-fill: Theme.dark ? #d99b76 : #fdceb6;
+    private property <brush> download-fill: Theme.dark ? #92ad76 : #bed4be;
+    private property <brush> overlap-fill: Theme.dark ? #b79b70 : #bdb089;
+    private property <brush> upload-ink: Theme.dark ? #efb08c : #96320a;
+    private property <brush> download-ink: Theme.dark ? #b0cf8b : #145a14;
     private property <int> hover-index: -1;
     private property <bool> inspect: hover-index >= 0 && root.points[hover-index].valid;
 
@@ -118,53 +121,65 @@ component NetGraph inherits VerticalLayout {
     spacing: 3px;
 
     HorizontalLayout {
-        spacing: 3px;
-        Text {                              // ↑ upload (warm orange)
-            text: "\u{E5D8}";
-            font-family: "Material Icons";
-            color: root.upload-ink;
-            font-size: Theme.fs-xs;
-            vertical-alignment: center;
+        spacing: 0px;
+        Rectangle {
+            width: 15px;
+            Path {
+                width: 12px; height: 12px; x: 0px; y: (parent.height - self.height) / 2;
+                viewbox-width: 12; viewbox-height: 12;
+                commands: "M0 6 L6 0 L12 6 L10 8 L7.5 5.5 L7.5 12 L4.5 12 L4.5 5.5 L2 8 Z";
+                fill: root.upload-ink;
+            }
         }
         Text {
-            text: root.inspect ? root.points[root.hover-index].up-text : root.up-text;
+            text: root.inspect ? root.points[root.hover-index].up-short : root.up-text;
             color: root.upload-ink;
-            font-size: Theme.fs-xs;
+            font-size: 14px * Theme.ui-scale;
             vertical-alignment: center;
         }
-        Text {                              // ↓ download (grass green)
-            text: "\u{E5DB}";
-            font-family: "Material Icons";
-            color: root.download-ink;
-            font-size: Theme.fs-xs;
-            vertical-alignment: center;
+        Rectangle { width: 12px; }
+        Rectangle {
+            width: 15px;
+            Path {
+                width: 12px; height: 12px; x: 0px; y: (parent.height - self.height) / 2;
+                viewbox-width: 12; viewbox-height: 12;
+                commands: "M0 6 L6 12 L12 6 L10 4 L7.5 6.5 L7.5 0 L4.5 0 L4.5 6.5 L2 4 Z";
+                fill: root.download-ink;
+            }
         }
         Text {
-            text: root.inspect ? root.points[root.hover-index].down-text : root.down-text;
+            text: root.inspect ? root.points[root.hover-index].down-short : root.down-text;
             color: root.download-ink;
-            font-size: Theme.fs-xs;
+            font-size: 14px * Theme.ui-scale;
             vertical-alignment: center;
         }
         Rectangle { horizontal-stretch: 1; } // spacer pushes selector to the right
 
+        if root.local-label : Text { text: @tr("Local"); color: Theme.text-secondary; font-size: 14px * Theme.ui-scale; }
         if root.show-selector : Rectangle {
-            width: 64px;
+            width: 86px;
             height: 18px;
             border-radius: 3px;
             background: sel-ta.has-hover ? Theme.bg-hover : transparent;
 
             HorizontalLayout {
-                padding-left: 5px; padding-right: 4px; spacing: 2px;
+                padding-left: 5px; padding-right: 16px; spacing: 2px;
                 Text {
                     text: root.selected;
                     color: Theme.text-primary;
-                    font-size: Theme.fs-xs;
+                    font-size: 14px * Theme.ui-scale;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
                     overflow: elide;
                 }
             }
 
+            Path {
+                x: parent.width - 18px; y: 6px; width: 12px; height: 7px;
+                viewbox-width: 12; viewbox-height: 7;
+                commands: "M0 0 L12 0 L6 7 Z";
+                fill: Theme.text-primary;
+            }
             sel-ta := TouchArea {
                 mouse-cursor: pointer;
                 clicked => { popup.show(); }
@@ -195,7 +210,7 @@ component NetGraph inherits VerticalLayout {
                                 x: 6px;
                                 text: iface;
                                 color: Theme.text-primary;
-                                font-size: Theme.fs-xs;
+                                font-size: 14px * Theme.ui-scale;
                                 vertical-alignment: center;
                                 height: parent.height;
                             }
@@ -207,41 +222,23 @@ component NetGraph inherits VerticalLayout {
     }
 
     Rectangle {
-        // Keep the 48px plot separate from the text bounds of the top and
-        // bottom ticks; negative tick coordinates overlapped the speed row.
-        height: root.compact ? 48px : 64px;
-        // The small scale gutter is independent of the plot, so the colored
-        // segments use the full 48px and share an exact zero baseline.
-        Text {
-            x: 0px; y: root.compact ? 0px : 8px - self.preferred-height / 2; width: 28px;
-            text: root.history.maximum;
-            color: Theme.text-muted;
-            font-size: Theme.fs-xs;
-            horizontal-alignment: right;
+        height: root.compact ? 48px : 69px;
+        background: Theme.dark ? Theme.bg-root : #fff;
+        for label[idx] in [root.history.maximum, root.history.middle, root.history.lower] : Text {
+            x: 2px; y: idx * (parent.height - 1px) / 3;
+            width: min(45px, parent.width); height: parent.height / 3;
+            text: label;
+            color: Theme.dark ? Theme.text-secondary : #161616;
+            font-size: 14px * Theme.ui-scale;
+            vertical-alignment: top;
+            overflow: elide;
         }
-        Text {
-            x: 0px; y: (root.compact ? 24px : 32px) - self.preferred-height / 2; width: 28px;
-            text: root.history.middle;
-            color: Theme.text-muted;
-            font-size: Theme.fs-xs;
-            horizontal-alignment: right;
-        }
-        Text {
-            x: 0px; y: root.compact ? 48px - self.preferred-height : 56px - self.preferred-height / 2; width: 28px;
-            text: "0";
-            color: Theme.text-muted;
-            font-size: Theme.fs-xs;
-            horizontal-alignment: right;
-        }
+        Rectangle { y: parent.height - 1px; height: 1px; background: Theme.dark ? Theme.border-strong : #b6ced6; }
+        Rectangle { x: parent.width - 1px; width: 1px; background: Theme.dark ? Theme.border-strong : #d2e1e6; }
         plot := Rectangle {
-            x: 31px; y: root.compact ? 0px : 8px; width: max(0px, parent.width - self.x); height: 48px;
-            background: Theme.bg-root;
-            Rectangle { height: 1px; background: Theme.border-subtle; }
-            Rectangle { y: parent.height / 2; height: 1px; background: Theme.border-subtle.with-alpha(0.5); }
-            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border-subtle; }
+            x: 47px; y: 0px; width: max(0px, parent.width - self.x - 1px); height: parent.height - 1px;
             for point[i] in root.points : Rectangle {
-                // Tile the bars without holes. The fractional gap is drawn as
-                // pixel coverage below rather than rounding away a 0.6px rect.
+                // Adjacent samples share a rounded edge.
                 x: round(i * parent.width / max(1, root.points.length) / 1px) * 1px;
                 width: max(0px, round((i + 1) * parent.width / max(1, root.points.length) / 1px) * 1px - self.x);
                 height: parent.height;
@@ -257,14 +254,22 @@ component NetGraph inherits VerticalLayout {
                     y: parent.height - self.height;
                     background: root.overlap-fill;
                 }
-                // A 0.6px gap covers 60% of a 1px column. Blend that coverage
-                // with the plot background so every gap survives software/GPU
-                // rasterization at both 1x and Retina scale factors.
+                // The reference has a narrow darker rule every five pixels within the ink.
                 Rectangle {
-                    x: max(0px, parent.width - 1px);
-                    width: min(1px, parent.width); height: parent.height;
-                    background: Theme.bg-root;
-                    opacity: 0.6;
+                    x: ceil(parent.x / 5px) * 5px - parent.x;
+                    visible: self.x < parent.width;
+                    width: 1px;
+                    height: parent.height * min(point.upload, point.download);
+                    y: parent.height - self.height;
+                    background: Theme.dark ? #99845c : #a3925c;
+                }
+            }
+            for row in 3 : Rectangle {
+                y: floor((2px + row * parent.height / 3) / 1px) * 1px;
+                height: 1px;
+                for dot in ceil(parent.width / 5px) : Rectangle {
+                    x: dot * 5px; width: 1px; height: 1px;
+                    background: Theme.dark ? #ffffff38 : #0000003e;
                 }
             }
             graph-ta := TouchArea {
@@ -289,13 +294,13 @@ component NetGraph inherits VerticalLayout {
                     padding: 4px; spacing: 1px;
                     Text {
                         text: root.points[root.hover-index].sampled-at + "   " + @tr("Total") + " " + root.points[root.hover-index].total-text;
-                        color: Theme.text-primary; font-size: Theme.fs-xs;
+                        color: Theme.text-primary; font-size: 14px * Theme.ui-scale;
                         overflow: elide;
                     }
                     HorizontalLayout {
                         spacing: 8px;
-                        Text { text: "↑ " + root.points[root.hover-index].up-text; color: root.upload-ink; font-size: Theme.fs-xs; }
-                        Text { text: "↓ " + root.points[root.hover-index].down-text; color: root.download-ink; font-size: Theme.fs-xs; }
+                        Text { text: "↑ " + root.points[root.hover-index].up-text; color: root.upload-ink; font-size: 14px * Theme.ui-scale; }
+                        Text { text: "↓ " + root.points[root.hover-index].down-text; color: root.download-ink; font-size: 14px * Theme.ui-scale; }
                     }
                 }
             }
@@ -594,19 +599,13 @@ component NetBlock inherits VerticalLayout {
     vertical-stretch: 0;
     alignment: start;
     spacing: 6px;
-    if !root.compact : Text {
-        text: @tr("Network traffic"); color: Theme.text-primary;
-        font-size: Theme.fs-md; font-weight: 600;
-    }
     NetGraph {
         compact: root.compact;
         up-text: root.net-top-up; down-text: root.net-top-down; history: root.net-top-history;
         show-selector: root.net-show-selector; ifaces: root.net-ifaces; selected: root.net-selected;
         iface-selected(i) => { root.select-net-iface(i); }
     }
-    if !root.compact : Rectangle { height: 1px; background: Theme.border-subtle; }
-    Text { text: @tr("Local"); color: Theme.text-muted; font-size: Theme.fs-xs; }
-    NetGraph { compact: root.compact; up-text: root.net-bot-up; down-text: root.net-bot-down; history: root.net-bot-history; }
+    NetGraph { local-label: true; compact: root.compact; up-text: root.net-bot-up; down-text: root.net-bot-down; history: root.net-bot-history; }
 }
 
 // Disk-usage list with a hover tooltip, self-contained.

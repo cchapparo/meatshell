@@ -83,14 +83,14 @@ pub(super) fn refresh_sidebar(
     let snap = local.lock().unwrap().clone();
 
     // --- Bottom network graph: always the local machine --------------------
-    win.set_net_bot_up(format_bytes_per_sec(snap.net_tx_per_sec).into());
-    win.set_net_bot_down(format_bytes_per_sec(snap.net_rx_per_sec).into());
+    win.set_net_bot_up(chart_rate(snap.net_tx_per_sec as f64).into());
+    win.set_net_bot_down(chart_rate(snap.net_rx_per_sec as f64).into());
     let local_history = network_model(&local_net_hist.lock().unwrap());
     win.set_net_bot_history(local_history.clone());
 
     let set_top_local = |win: &AppWindow| {
-        win.set_net_top_up(format_bytes_per_sec(snap.net_tx_per_sec).into());
-        win.set_net_top_down(format_bytes_per_sec(snap.net_rx_per_sec).into());
+        win.set_net_top_up(chart_rate(snap.net_tx_per_sec as f64).into());
+        win.set_net_top_down(chart_rate(snap.net_rx_per_sec as f64).into());
         win.set_net_top_history(local_history.clone());
         win.set_net_show_selector(false);
         win.set_net_selected("".into());
@@ -287,8 +287,8 @@ pub(super) fn refresh_sidebar(
                 format_mem(st.swap_used_kib / 1024, st.swap_total_kib / 1024).into(),
             );
             let (name, rx, tx) = selected_iface(&st);
-            win.set_net_top_up(format_bytes_per_sec(tx).into());
-            win.set_net_top_down(format_bytes_per_sec(rx).into());
+            win.set_net_top_up(chart_rate(tx as f64).into());
+            win.set_net_top_down(chart_rate(rx as f64).into());
             win.set_net_top_history(network_model(&st.net_hist));
             win.set_net_show_selector(!st.net.is_empty());
             win.set_net_selected(name.into());

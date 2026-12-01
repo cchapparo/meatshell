@@ -17,31 +17,34 @@ pub(super) fn record_network_history(st: &mut TabStatus) {
     push_ring(&mut st.net_hist, NetworkSample::new(rx, tx));
 }
 
+/// Compact FinalShell-style rates in the chart header and scale. The tooltip
+/// retains the full rate and units.
+pub(super) fn chart_rate(bytes: f64) -> String {
+    let mut value = bytes;
+    let mut suffix = "";
+    for next in ["K", "M", "G", "T"] {
+        if value < 1024.0 { break; }
+        value /= 1024.0;
+        suffix = next;
+    }
+    let digits = format!("{value:.1}");
+    format!("{}{suffix}", digits.trim_end_matches(".0"))
+}
+
 /// Scale both directions to the highest individual rate in the visible history.
 pub(super) fn network_model(buf: &[NetworkSample]) -> crate::ui::NetworkHistory {
     let peak = buf
         .iter()
         .map(|s| s.rx.max(s.tx) as f64)
-        .fold(1.0_f64, f64::max);
-    let mut unit = 0;
-    let mut divisor = 1.0;
-    while peak / divisor >= 1024.0 && unit < 3 {
-        divisor *= 1024.0;
-        unit += 1;
-    }
-    // Human-readable shared ceiling, e.g. a 68.7 MB/s peak uses 75 MB/s.
-    let magnitude = 10.0_f64.powf((peak / divisor).log10().floor());
-    let ceiling = [1.0, 2.0, 2.5, 5.0, 7.5, 10.0]
-        .into_iter()
-        .map(|step| step * magnitude)
-        .find(|value| *value >= peak / divisor)
-        .unwrap_or(10.0 * magnitude);
-    let scale = ceiling * divisor;
+        .fold(0.0_f64, f64::max);
+    let scale = peak.max(1.0);
     let points = buf
         .iter()
         .map(|s| crate::ui::NetworkPoint {
             upload: (s.tx as f64 / scale) as f32,
             download: (s.rx as f64 / scale) as f32,
+            up_short: chart_rate(s.tx as f64).into(),
+            down_short: chart_rate(s.rx as f64).into(),
             up_text: format_bytes_per_sec(s.tx).into(),
             down_text: format_bytes_per_sec(s.rx).into(),
             total_text: format_bytes_per_sec(s.tx.saturating_add(s.rx)).into(),
@@ -53,12 +56,6 @@ pub(super) fn network_model(buf: &[NetworkSample]) -> crate::ui::NetworkHistory 
             valid: s.at.is_some(),
         })
         .collect::<Vec<_>>();
-    let number = |value: f64| {
-        format!("{value:.2}")
-            .trim_end_matches('0')
-            .trim_end_matches('.')
-            .to_string()
-    };
     let first = buf.iter().find_map(|s| s.at);
     let last = buf.iter().rev().find_map(|s| s.at);
     let count = buf.iter().filter(|s| s.at.is_some()).count();
@@ -74,9 +71,9 @@ pub(super) fn network_model(buf: &[NetworkSample]) -> crate::ui::NetworkHistory 
     });
     crate::ui::NetworkHistory {
         points: ModelRc::from(Rc::new(VecModel::from(points))),
-        maximum: number(ceiling).into(),
-        middle: number(ceiling / 2.0).into(),
-        unit: ["B/s", "KB/s", "MB/s", "GB/s"][unit].into(),
+        maximum: chart_rate(peak).into(),
+        middle: chart_rate(peak * 2.0 / 3.0).into(),
+        lower: chart_rate(peak / 3.0).into(),
         // Use actual sample times: SSH and background polling are slower than
         // local foreground polling, so 60 samples need not mean 60 seconds.
         span: seconds

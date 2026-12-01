@@ -196,7 +196,7 @@ fn teardown_window(
 }
 
 /// Number of samples kept for the sparkline.
-const NET_HISTORY_LEN: usize = 60;
+const NET_HISTORY_LEN: usize = 84;
 
 // UI-thread handle to the process core, published by `run()` before the
 // event loop starts. Cross-thread callers (the single-instance IPC

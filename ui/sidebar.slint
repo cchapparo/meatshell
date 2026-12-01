@@ -80,6 +80,9 @@ component StatRow inherits Rectangle {
             }
         }
         HorizontalLayout {
+            height: parent.height;
+            // Center the visible digits as well as their typographic line box.
+            padding-top: 2px * Theme.ui-scale;
             padding-left: 6px; padding-right: 5px;
             Text {
                 text: round(clamp(root.percent, 0, 1) * 100) + "%";

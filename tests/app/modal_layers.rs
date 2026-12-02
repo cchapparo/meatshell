@@ -732,7 +732,7 @@ fn quick_connect_select_search_activate_and_restore() {
         }
         assert_eq!(popup.get_query(), "two");
         assert_eq!(popup.get_rows().row_data(0).unwrap().id, "b");
-        let title_height = if cfg!(target_os = "macos") { 28. } else { 0. };
+        let title_height = if cfg!(target_os = "macos") { 28. } else { 38. };
         let click = |x, y| {
             let position = slint::LogicalPosition::new(x, y);
             surface.dispatch_event(WindowEvent::PointerPressed {
@@ -873,6 +873,62 @@ fn copied_ip_feedback_expires_after_the_latest_click() {
         assert_eq!(label(), copied);
         std::thread::sleep(std::time::Duration::from_millis(800));
         assert_eq!(label(), original);
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
+fn quick_connect_scrollbars_reach_hidden_folders_and_sessions() {
+    std::thread::spawn(|| {
+        let (_main, _, windows) = host();
+        let popup = QuickConnectWindow::new().unwrap();
+        popup.set_is_mac(false); // Exercise the custom frame and its edge hit areas.
+        let rows: Vec<_> = (0..100)
+            .map(|i| SessionInfo {
+                id: i.to_string().into(),
+                name: format!("Server {i}").into(),
+                ..Default::default()
+            })
+            .collect();
+        popup.set_rows(ModelRc::new(VecModel::from(rows)));
+        let groups: Vec<SharedString> = (0..100).map(|i| format!("Group {i}").into()).collect();
+        popup.set_groups(ModelRc::new(VecModel::from(groups)));
+        popup.show().unwrap();
+        let surface = windows.borrow().last().unwrap().clone();
+        surface.set_size(slint::PhysicalSize::new(1000, 850));
+        settle(&surface);
+        let point = slint::LogicalPosition::new;
+        let drag = |x, start, end| {
+            surface.dispatch_event(WindowEvent::PointerPressed {
+                position: point(x, start),
+                button: PointerEventButton::Left,
+            });
+            surface.dispatch_event(WindowEvent::PointerMoved {
+                position: point(x, end),
+            });
+            surface.dispatch_event(WindowEvent::PointerReleased {
+                position: point(x, end),
+                button: PointerEventButton::Left,
+            });
+            settle(&surface);
+        };
+        let click = |x, y| drag(x, y, y);
+        drag(992., 158., 775.);
+        click(230., 790.);
+        assert_eq!(popup.get_selected(), 99);
+        drag(139., 125., 775.);
+        click(45., 790.);
+        assert_eq!(popup.get_group(), "Group 99");
+        popup.invoke_choose(0);
+        settle(&surface);
+        click(230., 133.);
+        assert_eq!(popup.get_selected(), 0);
+        let closed = Rc::new(Cell::new(false));
+        let result = closed.clone();
+        popup.on_close_window(move || result.set(true));
+        click(972., 17.);
+        assert!(closed.get());
     })
     .join()
     .unwrap();

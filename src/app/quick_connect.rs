@@ -142,6 +142,10 @@ pub(super) fn wire(
     sessions: Rc<VecModel<SessionInfo>>,
 ) {
     picker.set_is_mac(cfg!(target_os = "macos"));
+    let weak = picker.as_weak();
+    picker.on_win_drag(move || drag_native_window(&weak));
+    let weak = picker.as_weak();
+    picker.on_win_resize(move |dir| resize_native_window(&weak, dir));
     let all = sessions.clone();
     picker.on_group_empty(move |g| !all.iter().any(|r| r.group == g && !r.id.is_empty()));
     let weak = picker.as_weak();

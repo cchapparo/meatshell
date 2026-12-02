@@ -628,37 +628,37 @@ pub(super) fn wire_window_controls(
             }
         });
     }
-    {
-        let weak = window.as_weak();
-        window.on_win_drag(move || {
-            if let Some(w) = weak.upgrade() {
-                w.window().with_winit_window(|ww| {
-                    let _ = ww.drag_window();
-                });
-                schedule_slint_pointer_ungrab(weak.clone());
-            }
+    let weak = window.as_weak();
+    window.on_win_drag(move || drag_native_window(&weak));
+    let weak = window.as_weak();
+    window.on_win_resize(move |dir| resize_native_window(&weak, dir));
+}
+
+pub(super) fn drag_native_window<T: ComponentHandle + 'static>(weak: &slint::Weak<T>) {
+    if let Some(w) = weak.upgrade() {
+        w.window().with_winit_window(|native| {
+            let _ = native.drag_window();
         });
+        schedule_slint_pointer_ungrab(weak.clone());
     }
-    {
-        use i_slint_backend_winit::winit::window::ResizeDirection;
-        let weak = window.as_weak();
-        window.on_win_resize(move |dir: i32| {
-            if let Some(w) = weak.upgrade() {
-                let d = match dir {
-                    0 => ResizeDirection::North,
-                    1 => ResizeDirection::South,
-                    2 => ResizeDirection::East,
-                    3 => ResizeDirection::West,
-                    4 => ResizeDirection::NorthEast,
-                    5 => ResizeDirection::NorthWest,
-                    6 => ResizeDirection::SouthEast,
-                    _ => ResizeDirection::SouthWest,
-                };
-                w.window().with_winit_window(|ww| {
-                    let _ = ww.drag_resize_window(d);
-                });
-                schedule_slint_pointer_ungrab(weak.clone());
-            }
+}
+
+pub(super) fn resize_native_window<T: ComponentHandle + 'static>(weak: &slint::Weak<T>, dir: i32) {
+    use i_slint_backend_winit::winit::window::ResizeDirection;
+    if let Some(w) = weak.upgrade() {
+        let direction = match dir {
+            0 => ResizeDirection::North,
+            1 => ResizeDirection::South,
+            2 => ResizeDirection::East,
+            3 => ResizeDirection::West,
+            4 => ResizeDirection::NorthEast,
+            5 => ResizeDirection::NorthWest,
+            6 => ResizeDirection::SouthEast,
+            _ => ResizeDirection::SouthWest,
+        };
+        w.window().with_winit_window(|ww| {
+            let _ = ww.drag_resize_window(direction);
         });
+        schedule_slint_pointer_ungrab(weak.clone());
     }
 }

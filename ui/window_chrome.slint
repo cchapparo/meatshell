@@ -1,0 +1,120 @@
+import { Theme } from "theme.slint";
+
+// A Windows-style window-control button (minimize / maximize / close) for the
+// custom title bar (#119). `danger` gives the close button its red hover.
+component WinBtn inherits Rectangle {
+    in property <string> icon;
+    in property <bool> danger: false;
+    callback clicked();
+    width: 46px;
+    background: ta.has-hover ? (root.danger ? #e81123 : Theme.bg-hover) : transparent;
+    animate background { duration: 90ms; }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    Text {
+        text: root.icon;
+        font-family: "Material Icons";
+        color: (root.danger && ta.has-hover) ? white : Theme.text-secondary;
+        font-size: 16px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component WindowTitleBar inherits Rectangle {
+    in property <string> caption;
+    in property <bool> window-maximized;
+    callback win-drag();
+    callback win-minimize();
+    callback win-maximize-toggle();
+    callback win-close();
+    height: 38px;
+    background: Theme.bg-panel;
+    tb-drag := TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                root.win-drag();
+            }
+        }
+        double-clicked => { root.win-maximize-toggle(); }
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        spacing: 8px;
+        // Vertical-centering wrappers so the icon and name line up (#119).
+        VerticalLayout {
+            alignment: center;
+            Image {
+                source: @image-url("../assets/icon.png");
+                width: 18px;
+                height: 18px;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.caption;
+                color: Theme.text-secondary;
+                font-size: Theme.fs-sm;
+            }
+        }
+        // Draggable spacer (no TouchArea → clicks fall to tb-drag).
+        Rectangle { horizontal-stretch: 1; }
+        // Window controls only — the app toolbar icons live in the tab
+        // row below, not here (#119).
+        WinBtn { icon: "\u{E15B}"; clicked => { root.win-minimize(); } }
+        WinBtn {
+            icon: root.window-maximized ? "\u{E3E0}" : "\u{E835}";
+            clicked => { root.win-maximize-toggle(); }
+        }
+        WinBtn { icon: "\u{E5CD}"; danger: true; clicked => { root.win-close(); } }
+    }
+}
+
+export component WindowResizeEdges inherits Rectangle {
+    callback win-resize(int);
+    width: 100%;
+    height: 100%;
+    TouchArea {  // top
+        x: 8px; y: 0; width: parent.width - 16px; height: 5px;
+        mouse-cursor: ns-resize;
+        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(0); } }
+    }
+    TouchArea {  // bottom
+        x: 8px; y: parent.height - 5px; width: parent.width - 16px; height: 5px;
+        mouse-cursor: ns-resize;
+        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(1); } }
+    }
+    TouchArea {  // left
+        x: 0; y: 8px; width: 5px; height: parent.height - 16px;
+        mouse-cursor: ew-resize;
+        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(3); } }
+    }
+    TouchArea {  // right
+        x: parent.width - 5px; y: 8px; width: 5px; height: parent.height - 16px;
+        mouse-cursor: ew-resize;
+        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(2); } }
+    }
+    TouchArea {  // top-left
+        x: 0; y: 0; width: 8px; height: 8px;
+        mouse-cursor: nwse-resize;
+        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(5); } }
+    }
+    TouchArea {  // top-right
+        x: parent.width - 8px; y: 0; width: 8px; height: 8px;
+        mouse-cursor: nesw-resize;
+        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(4); } }
+    }
+    TouchArea {  // bottom-left
+        x: 0; y: parent.height - 8px; width: 8px; height: 8px;
+        mouse-cursor: nesw-resize;
+        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(7); } }
+    }
+    TouchArea {  // bottom-right
+        x: parent.width - 8px; y: parent.height - 8px; width: 8px; height: 8px;
+        mouse-cursor: nwse-resize;
+        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.win-resize(6); } }
+    }
+}

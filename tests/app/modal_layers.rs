@@ -1093,9 +1093,16 @@ fn key_library_select_save_reopen_and_legacy_source() {
         )));
         wire_fixture_sessions(&ui, store.clone(), Default::default());
         ui.invoke_edit_session(legacy.id.clone().into());
-        assert!(ui
-            .get_dialog_legacy_key()
-            .contains(&legacy.private_key_path));
+        let identity = ui.get_dialog_legacy_key();
+        assert_eq!(identity.source.as_str(), legacy.private_key_path);
+        assert_eq!(
+            identity.name.as_str(),
+            std::path::Path::new(&legacy.private_key_path)
+                .file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+        );
         ui.set_dialog_open(false);
         ui.invoke_new_session_clicked();
         ui.set_dialog_host("fixture.invalid".into());

@@ -1,4 +1,4 @@
-import { KeyTable, KeyLibraryRow } from "key_library.slint";
+import { KeyTable, KeyLibraryRow, SessionKeyIdentity, KeySummary } from "key_library.slint";
 import { Theme } from "theme.slint";
 import { ModalLayer } from "modal.slint";
 import { ComboBox, CheckBox } from "std-widgets.slint";
@@ -791,8 +791,8 @@ export component SessionDialog inherits ModalLayer {
     in-out property <string> draft-key-inline;
     in property <bool> lang-en;
     in property <[KeyLibraryRow]> library-rows;
-    in property <string> legacy-key;
-    in property <string> key-caption;
+    in property <SessionKeyIdentity> legacy-key;
+    in property <KeyLibraryRow> selected-library-key;
     in-out property <bool> library-mode;
     in-out property <string> library-id;
     callback manage-keys();
@@ -1295,20 +1295,33 @@ export component SessionDialog inherits ModalLayer {
                     }
                 }
                 if root.library-mode : VerticalLayout {
-                    spacing: 4px;
-                    if root.legacy-key != "" : Text {
-                        text: (root.library-id == "" ? "●　" : "○　") + root.legacy-key;
-                        color: root.library-id == "" ? Theme.accent : Theme.text-secondary; wrap: char-wrap; font-size: Theme.fs-sm;
-                        TouchArea { clicked => { root.library-id = ""; } }
+                    spacing: 6px;
+                    if root.legacy-key.name != "" && root.library-id == "" : KeySummary {
+                        lang-en: root.lang-en; name: root.legacy-key.name; source: root.legacy-key.source;
+                        algorithm: root.legacy-key.algorithm; fingerprint: root.legacy-key.fingerprint; status: root.legacy-key.status;
                     }
-                    KeyTable {
+                    if root.library-id != "" : KeySummary {
+                        lang-en: root.lang-en; name: root.selected-library-key.name == ""
+                            ? (root.lang-en ? "Key removed" : "私钥已移除") : root.selected-library-key.name;
+                        algorithm: root.selected-library-key.algorithm; fingerprint: root.library-id;
+                    }
+                    if root.library-rows.length > 0 : KeyTable {
                         rows: root.library-rows; selected: root.library-id; lang-en: root.lang-en;
-                        height: min(150px, max(57px, 27px + root.library-rows.length * 30px));
+                        height: min(150px, 27px + root.library-rows.length * 30px);
                         choose(i) => { root.library-id = root.library-rows[i].fingerprint; }
                     }
-                    if root.library-id != "" : Text {
-                        text: (root.lang-en ? "Selected key: " : "当前私钥　") + root.key-caption + "\n" + root.library-id; color: Theme.text-secondary; font-size: Theme.fs-sm; wrap: char-wrap; }
-                    HorizontalLayout { alignment: end; GhostButton { text: root.lang-en ? "Manage keys…" : "管理私钥…"; clicked => { root.manage-keys(); } } }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        if root.library-rows.length == 0 : Text {
+                            text: root.lang-en ? "No keys in library" : "私钥库为空"; color: Theme.text-muted;
+                            font-size: Theme.fs-sm; vertical-alignment: center;
+                        }
+                        if root.legacy-key.name != "" && root.library-id != "" : GhostButton {
+                            text: root.lang-en ? "Use original key" : "改用原会话私钥"; clicked => { root.library-id = ""; }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        GhostButton { text: root.lang-en ? "Manage keys…" : "管理私钥…"; clicked => { root.manage-keys(); } }
+                    }
                 }
                 if !root.library-mode && !root.draft-key-inline-mode : VerticalLayout {
                     spacing: 4px;

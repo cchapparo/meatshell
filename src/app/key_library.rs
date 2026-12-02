@@ -1,6 +1,6 @@
 use super::*;
 use crate::config::key_library::{legacy_material, metadata, read_file};
-use crate::ui::KeyLibraryRow;
+use crate::ui::{KeyLibraryRow, SessionKeyIdentity};
 
 pub(super) fn refresh(w: &AppWindow, store: &ConfigStore) {
     let selected = usize::try_from(w.get_library_index())
@@ -41,7 +41,7 @@ pub(super) fn prepare(w: &AppWindow, store: &ConfigStore, session: Option<&Sessi
     refresh(w, store);
     w.set_dialog_library_id("".into());
     w.set_dialog_library_mode(true);
-    w.set_dialog_legacy_key("".into());
+    w.set_dialog_legacy_key(SessionKeyIdentity::default());
     let Some(s) = session.filter(|s| s.kind == SessionKind::Ssh && s.auth == AuthMethod::Key)
     else {
         return;
@@ -53,12 +53,24 @@ pub(super) fn prepare(w: &AppWindow, store: &ConfigStore, session: Option<&Sessi
         w.set_dialog_library_id(s.library_key.as_str().into());
         return;
     }
-    let source = if s.private_key_inline.is_empty() {
-        s.private_key_path.clone()
+    let display = if s.private_key_inline.is_empty() {
+        let path = &s.private_key_path;
+        SessionKeyIdentity {
+            name: path
+                .rsplit(['/', '\\'])
+                .find(|part| !part.is_empty())
+                .unwrap_or(path)
+                .into(),
+            source: path.as_str().into(),
+            ..Default::default()
+        }
     } else {
-        t("会话内保存的私钥", "Private key saved in session").into()
+        SessionKeyIdentity {
+            name: t("会话内保存的私钥", "Private key saved in session").into(),
+            ..Default::default()
+        }
     };
-    w.set_dialog_legacy_key(source.as_str().into());
+    w.set_dialog_legacy_key(display);
     // An old key can live on an unavailable network volume. Show its source
     // immediately and obtain its public identity away from the editor thread.
     let weak = w.as_weak();
@@ -73,24 +85,31 @@ pub(super) fn prepare(w: &AppWindow, store: &ConfigStore, session: Option<&Sessi
         let _ = weak.upgrade_in_event_loop(move |w| {
             if !w.get_dialog_open()
                 || w.get_dialog_id().as_str() != saved.id
-                || w.get_dialog_legacy_key().as_str() != source
+                || w.get_dialog_legacy_key().source.as_str()
+                    != (if saved.private_key_inline.is_empty() {
+                        saved.private_key_path.as_str()
+                    } else {
+                        ""
+                    })
             {
                 return;
             }
-            let label = match identity {
+            let mut display = w.get_dialog_legacy_key();
+            match identity {
                 Ok((fp, alg, _)) => {
-                    let matched = w
+                    if let Some(key) = w
                         .get_library_rows()
                         .iter()
-                        .find(|k| k.fingerprint.as_str() == fp);
-                    let prefix = matched
-                        .map(|k| format!("{} · ", k.name))
-                        .unwrap_or_default();
-                    format!("{prefix}{source}\n{alg} · {fp}")
+                        .find(|k| k.fingerprint.as_str() == fp)
+                    {
+                        display.name = key.name;
+                    }
+                    display.algorithm = alg.into();
+                    display.fingerprint = fp.into();
                 }
-                Err(message) => format!("{source} · {message}"),
-            };
-            w.set_dialog_legacy_key(label.into());
+                Err(message) => display.status = message.into(),
+            }
+            w.set_dialog_legacy_key(display);
         });
     });
 }
@@ -138,14 +157,10 @@ pub(super) fn register(
     registry: Rc<WindowRegistry<slint::Weak<AppWindow>>>,
 ) {
     let weak = w.as_weak();
-    w.on_library_caption(|id, rows| {
-        if id.is_empty() {
-            return SharedString::new();
-        }
+    w.on_library_entry(|id, rows| {
         rows.iter()
             .find(|k| k.fingerprint == id)
-            .map(|k| format!("{} · {}", k.name, k.algorithm).into())
-            .unwrap_or_else(|| t("私钥已移除", "Key removed").into())
+            .unwrap_or_default()
     });
     w.on_open_key_manager(move || {
         if let Some(w) = weak.upgrade() {

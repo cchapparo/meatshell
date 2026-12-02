@@ -6,6 +6,36 @@ export struct KeyLibraryRow {
     name: string, fingerprint: string, algorithm: string, bits: int, refs: int, sessions: string, source: string,
 }
 
+// Keep presentation fields separate so long paths and fingerprints wrap independently.
+export struct SessionKeyIdentity {
+    name: string, source: string, algorithm: string, fingerprint: string, status: string,
+}
+
+export component KeySummary inherits Rectangle {
+    in property <string> name;
+    in property <string> source;
+    in property <string> algorithm;
+    in property <string> fingerprint;
+    in property <string> status;
+    in property <bool> lang-en;
+    background: Theme.bg-elevated; border-color: Theme.border-subtle;
+    border-width: 1px; border-radius: Theme.radius-sm;
+    VerticalLayout {
+        padding: 9px; spacing: 4px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: root.lang-en ? "Current key" : "当前私钥"; color: Theme.text-secondary; font-size: Theme.fs-sm; vertical-alignment: center; }
+            Text { text: root.name; color: Theme.text-primary; font-size: Theme.fs-md; font-weight: 600;
+                horizontal-stretch: 1; min-width: 0px; overflow: elide; vertical-alignment: center; }
+            if root.algorithm != "" : Text { text: root.algorithm; color: Theme.text-secondary; font-size: Theme.fs-sm; vertical-alignment: center; }
+        }
+        if root.source != "" : Text { text: root.source; color: Theme.text-secondary; font-size: Theme.fs-sm; wrap: char-wrap; }
+        if root.fingerprint != "" : Text { text: root.fingerprint; color: Theme.text-secondary; font-size: Theme.fs-sm;
+            font-family: Theme.font-mono; wrap: char-wrap; }
+        if root.status != "" : Text { text: root.status; color: Theme.text-secondary; font-size: Theme.fs-sm; wrap: word-wrap; }
+    }
+}
+
 component Label inherits Text {
     color: Theme.text-primary; font-size: Theme.fs-md; vertical-alignment: center; overflow: elide;
 }
@@ -20,20 +50,20 @@ export component KeyTable inherits Rectangle {
     background: Theme.bg-elevated;
     VerticalLayout {
         padding: 1px;
-        HorizontalLayout {
+        if root.rows.length > 0 : HorizontalLayout {
             height: 25px; padding-left: 9px; padding-right: 14px; spacing: 6px;
             Label { text: @tr("Name"); horizontal-stretch: 1; }
             Label { width: 76px; text: root.lang-en ? "Type" : "类型"; }
             if root.manager : Label { width: 40px; text: root.lang-en ? "Bits" : "位数"; }
             if root.manager : Label { width: 40px; text: root.lang-en ? "Uses" : "引用"; }
         }
-        ScrollView {
+        if root.rows.length == 0 : Label {
+            text: root.lang-en ? "No keys in library" : "私钥库为空"; color: Theme.text-secondary; horizontal-alignment: center;
+        }
+        if root.rows.length > 0 : ScrollView {
             horizontal-scrollbar-policy: always-off;
             content-width: self.visible-width;
             content-height: max(self.visible-height, root.rows.length * 30px);
-            if root.rows.length == 0 : Label {
-                x: 8px; height: 30px; text: root.lang-en ? "No keys in library" : "私钥库为空"; color: Theme.text-muted;
-            }
             for key[i] in root.rows : Rectangle {
                 y: i * 30px; height: 30px;
                 background: root.selected == key.fingerprint ? Theme.bg-active : touch.has-hover ? Theme.bg-hover : transparent;

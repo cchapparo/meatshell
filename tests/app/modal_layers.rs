@@ -1094,7 +1094,8 @@ fn key_library_select_save_reopen_and_legacy_source() {
         wire_fixture_sessions(&ui, store.clone(), Default::default());
         ui.invoke_edit_session(legacy.id.clone().into());
         let identity = ui.get_dialog_legacy_key();
-        assert_eq!(identity.source.as_str(), legacy.private_key_path);
+        assert_eq!(identity.source.as_str(), t("外部私钥文件", "External key file"));
+        assert_eq!(ui.get_dialog_key_path().as_str(), legacy.private_key_path);
         assert_eq!(
             identity.name.as_str(),
             std::path::Path::new(&legacy.private_key_path)
@@ -1112,15 +1113,18 @@ fn key_library_select_save_reopen_and_legacy_source() {
             env!("CARGO_MANIFEST_DIR"),
             "/tests/fixtures/ppk-v3-ed25519.ppk"
         );
+        let external = path.with_extension("ppk");
+        std::fs::copy(file, &external).unwrap();
         assert_eq!(
             ui.invoke_library_change(
                 "import".into(),
-                file.into(),
+                external.to_string_lossy().as_ref().into(),
                 "Tokyo operations".into(),
                 "".into()
             ),
             ""
         );
+        std::fs::remove_file(external).unwrap();
         let row = ui.get_library_rows().row_data(0).unwrap();
         assert_eq!(row.algorithm, "ED25519");
         assert_eq!(row.bits, 256);

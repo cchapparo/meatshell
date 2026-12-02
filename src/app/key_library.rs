@@ -2,6 +2,15 @@ use super::*;
 use crate::config::key_library::{legacy_material, metadata, read_file};
 use crate::ui::{KeyLibraryRow, SessionKeyIdentity};
 
+// Stored imports can originate on either desktop OS. Older adopted keys also
+// used their absolute source path as the automatic name.
+fn source_name(value: &str) -> &str {
+    value
+        .rsplit(['/', '\\'])
+        .find(|part| !part.is_empty())
+        .unwrap_or("")
+}
+
 pub(super) fn refresh(w: &AppWindow, store: &ConfigStore) {
     let selected = usize::try_from(w.get_library_index())
         .ok()
@@ -20,10 +29,15 @@ pub(super) fn refresh(w: &AppWindow, store: &ConfigStore) {
                 .collect();
             KeyLibraryRow {
                 fingerprint: k.fingerprint.as_str().into(),
-                name: k.name.as_str().into(),
+                name: if k.name == k.source {
+                    source_name(&k.name)
+                } else {
+                    &k.name
+                }
+                .into(),
                 algorithm: k.algorithm.as_str().into(),
                 bits: k.bits as i32,
-                source: k.source.as_str().into(),
+                source: source_name(&k.source).into(),
                 refs: refs.len() as i32,
                 sessions: refs.join("、").into(),
             }
@@ -56,12 +70,8 @@ pub(super) fn prepare(w: &AppWindow, store: &ConfigStore, session: Option<&Sessi
     let display = if s.private_key_inline.is_empty() {
         let path = &s.private_key_path;
         SessionKeyIdentity {
-            name: path
-                .rsplit(['/', '\\'])
-                .find(|part| !part.is_empty())
-                .unwrap_or(path)
-                .into(),
-            source: path.as_str().into(),
+            name: source_name(path).into(),
+            source: t("外部私钥文件", "External key file").into(),
             ..Default::default()
         }
     } else {
@@ -85,12 +95,8 @@ pub(super) fn prepare(w: &AppWindow, store: &ConfigStore, session: Option<&Sessi
         let _ = weak.upgrade_in_event_loop(move |w| {
             if !w.get_dialog_open()
                 || w.get_dialog_id().as_str() != saved.id
-                || w.get_dialog_legacy_key().source.as_str()
-                    != (if saved.private_key_inline.is_empty() {
-                        saved.private_key_path.as_str()
-                    } else {
-                        ""
-                    })
+                || w.get_dialog_key_path().as_str() != saved.private_key_path
+                || w.get_dialog_legacy_key().name.is_empty()
             {
                 return;
             }
@@ -203,7 +209,7 @@ pub(super) fn register(
                         (
                             legacy_material(&s)?,
                             if s.private_key_inline.is_empty() {
-                                s.private_key_path
+                                source_name(&s.private_key_path).to_owned()
                             } else {
                                 s.name
                             },

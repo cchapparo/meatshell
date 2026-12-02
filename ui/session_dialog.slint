@@ -1303,6 +1303,7 @@ export component SessionDialog inherits ModalLayer {
                     if root.library-id != "" : KeySummary {
                         lang-en: root.lang-en; name: root.selected-library-key.name == ""
                             ? (root.lang-en ? "Key removed" : "私钥已移除") : root.selected-library-key.name;
+                        source: root.selected-library-key.name != "" ? (root.lang-en ? "Local key library" : "本地私钥库") : "";
                         algorithm: root.selected-library-key.algorithm; fingerprint: root.library-id;
                     }
                     if root.library-rows.length > 0 : KeyTable {

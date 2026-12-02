@@ -1,3 +1,4 @@
+import { KeyTable, KeyLibraryRow } from "key_library.slint";
 import { Theme } from "theme.slint";
 import { ModalLayer } from "modal.slint";
 import { ComboBox, CheckBox } from "std-widgets.slint";
@@ -42,6 +43,8 @@ export struct SessionDraft {
     private-key-path: string,
     private-key-inline: string,
     private-key-inline-mode: bool,
+    library-mode: bool,
+    library-id: string,
     proxy: string,     // "" | "socks5://host:port" | "http://host:port"
     group: string,     // folder/group name ("" = ungrouped)
     // Serial-only (ignored unless kind == "serial")
@@ -786,6 +789,15 @@ export component SessionDialog inherits ModalLayer {
     in-out property <string> draft-password;
     in-out property <string> draft-key-path;
     in-out property <string> draft-key-inline;
+    in property <bool> lang-en;
+    in property <[KeyLibraryRow]> library-rows;
+    in property <string> legacy-key;
+    in property <string> key-caption;
+    in-out property <bool> library-mode;
+    in-out property <string> library-id;
+    callback manage-keys();
+    changed library-mode => { root.connection-draft-changed(); }
+    changed library-id => { root.connection-draft-changed(); }
     in-out property <bool> draft-key-inline-mode: false;
     in-out property <string> draft-proxy-type: "none";  // "none" | "socks5" | "http"
     in-out property <string> draft-proxy-hostport;
@@ -913,6 +925,7 @@ export component SessionDialog inherits ModalLayer {
             private-key-path: root.draft-key-path,
             private-key-inline: root.draft-key-inline,
             private-key-inline-mode: root.draft-key-inline-mode,
+            library-id: root.library-id, library-mode: root.library-mode,
             proxy: (root.draft-proxy-type == "none" || root.draft-proxy-hostport == "") ? ""
                  : root.draft-proxy-type == "http" ? "http://" + root.draft-proxy-hostport
                  : "socks5://" + root.draft-proxy-hostport,
@@ -1266,17 +1279,38 @@ export component SessionDialog inherits ModalLayer {
                 HorizontalLayout {
                     spacing: 6px;
                     SegOption {
+                        label: root.lang-en ? "Key library" : "私钥库";
+                        active: root.library-mode;
+                        clicked => { root.library-mode = true; }
+                    }
+                    SegOption {
                         label: @tr("Private key file");
-                        active: !root.draft-key-inline-mode;
-                        clicked => { root.draft-key-inline-mode = false; }
+                        active: !root.library-mode && !root.draft-key-inline-mode;
+                        clicked => { root.library-mode = false; root.draft-key-inline-mode = false; }
                     }
                     SegOption {
                         label: @tr("Paste private key");
-                        active: root.draft-key-inline-mode;
-                        clicked => { root.draft-key-inline-mode = true; }
+                        active: !root.library-mode && root.draft-key-inline-mode;
+                        clicked => { root.library-mode = false; root.draft-key-inline-mode = true; }
                     }
                 }
-                if !root.draft-key-inline-mode : VerticalLayout {
+                if root.library-mode : VerticalLayout {
+                    spacing: 4px;
+                    if root.legacy-key != "" : Text {
+                        text: (root.library-id == "" ? "●　" : "○　") + root.legacy-key;
+                        color: root.library-id == "" ? Theme.accent : Theme.text-secondary; wrap: char-wrap; font-size: Theme.fs-sm;
+                        TouchArea { clicked => { root.library-id = ""; } }
+                    }
+                    KeyTable {
+                        rows: root.library-rows; selected: root.library-id; lang-en: root.lang-en;
+                        height: min(150px, max(57px, 27px + root.library-rows.length * 30px));
+                        choose(i) => { root.library-id = root.library-rows[i].fingerprint; }
+                    }
+                    if root.library-id != "" : Text {
+                        text: (root.lang-en ? "Selected key: " : "当前私钥　") + root.key-caption + "\n" + root.library-id; color: Theme.text-secondary; font-size: Theme.fs-sm; wrap: char-wrap; }
+                    HorizontalLayout { alignment: end; GhostButton { text: root.lang-en ? "Manage keys…" : "管理私钥…"; clicked => { root.manage-keys(); } } }
+                }
+                if !root.library-mode && !root.draft-key-inline-mode : VerticalLayout {
                     spacing: 4px;
                 HorizontalLayout {
                     spacing: 8px;
@@ -1332,7 +1366,7 @@ export component SessionDialog inherits ModalLayer {
                     font-size: Theme.fs-xs;
                 }
                 }
-                if root.draft-key-inline-mode : VerticalLayout {
+                if !root.library-mode && root.draft-key-inline-mode : VerticalLayout {
                     spacing: 4px;
                     if root.allow-secret-reveal : IconButton {
                         glyph: root.key-revealed ? "\u{E8F4}" : "\u{E8F5}";

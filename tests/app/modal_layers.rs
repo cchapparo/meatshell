@@ -1078,3 +1078,95 @@ fn quick_connect_f2_and_context_rename_saved_session() {
     .join()
     .unwrap();
 }
+
+#[test]
+fn key_library_select_save_reopen_and_legacy_source() {
+    std::thread::spawn(|| {
+        let (ui, surface, _) = host();
+        let path = std::env::temp_dir().join(format!("key-editor-{}.json", uuid::Uuid::new_v4()));
+        let mut legacy = Session::new_empty();
+        legacy.auth = AuthMethod::Key;
+        legacy.private_key_path = path.with_extension("missing").to_string_lossy().into();
+        let store = Rc::new(RefCell::new(crate::config::fixture_store(
+            path.clone(),
+            vec![legacy.clone()],
+        )));
+        wire_fixture_sessions(&ui, store.clone(), Default::default());
+        ui.invoke_edit_session(legacy.id.clone().into());
+        assert!(ui
+            .get_dialog_legacy_key()
+            .contains(&legacy.private_key_path));
+        ui.set_dialog_open(false);
+        ui.invoke_new_session_clicked();
+        ui.set_dialog_host("fixture.invalid".into());
+        ui.set_dialog_auth("key".into());
+        ui.invoke_open_key_manager();
+        let file = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/ppk-v3-ed25519.ppk"
+        );
+        assert_eq!(
+            ui.invoke_library_change(
+                "import".into(),
+                file.into(),
+                "Tokyo operations".into(),
+                "".into()
+            ),
+            ""
+        );
+        let row = ui.get_library_rows().row_data(0).unwrap();
+        assert_eq!(row.algorithm, "ED25519");
+        assert_eq!(row.bits, 256);
+        assert!(row.fingerprint.starts_with("SHA256:"));
+        settle(&surface);
+        fn click(surface: &MinimalSoftwareWindow, x: f32, y: f32) {
+            let position = slint::LogicalPosition::new(x, y);
+            let button = PointerEventButton::Left;
+            surface.dispatch_event(WindowEvent::PointerPressed { position, button });
+            surface.dispatch_event(WindowEvent::PointerReleased { position, button });
+        }
+        click(&surface, 720., 602.);
+        assert!(
+            !ui.get_library_open(),
+            "Use selected key closes only the manager"
+        );
+        assert_eq!(ui.get_dialog_library_id(), row.fingerprint);
+        let id = ui.get_dialog_id();
+        settle(&surface);
+        click(&surface, 660., 801.);
+        settle(&surface);
+        assert!(!ui.get_dialog_open(), "save the new session");
+        assert_eq!(
+            store.borrow().get(&id).unwrap().library_key,
+            row.fingerprint.as_str()
+        );
+        ui.invoke_edit_session(id.clone());
+        assert_eq!(ui.get_dialog_library_id(), row.fingerprint);
+        assert_eq!(ui.get_library_rows().row_data(0).unwrap().refs, 1);
+        assert_eq!(ui.get_dialog_key_inline(), "");
+        ui.invoke_open_key_manager();
+        assert_eq!(
+            ui.invoke_library_change(
+                "rename".into(),
+                row.fingerprint.clone(),
+                "Production".into(),
+                "".into()
+            ),
+            ""
+        );
+        assert_eq!(
+            ui.get_library_rows().row_data(0).unwrap().name,
+            "Production"
+        );
+        assert!(!ui
+            .invoke_library_change("delete".into(), row.fingerprint, "".into(), "".into())
+            .is_empty());
+        settle(&surface);
+        key(&surface, Key::Escape);
+        assert!(!ui.get_library_open());
+        assert!(ui.get_dialog_open());
+        std::fs::remove_file(path).unwrap();
+    })
+    .join()
+    .unwrap();
+}

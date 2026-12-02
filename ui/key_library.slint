@@ -1,0 +1,126 @@
+import { Theme } from "theme.slint";
+import { ModalLayer } from "modal.slint";
+import { Button, LineEdit, ScrollView } from "std-widgets.slint";
+
+export struct KeyLibraryRow {
+    name: string, fingerprint: string, algorithm: string, bits: int, refs: int, sessions: string, source: string,
+}
+
+component Label inherits Text {
+    color: Theme.text-primary; font-size: Theme.fs-md; vertical-alignment: center; overflow: elide;
+}
+
+export component KeyTable inherits Rectangle {
+    in property <[KeyLibraryRow]> rows;
+    in property <string> selected;
+    in property <bool> manager;
+    in property <bool> lang-en;
+    callback choose(int);
+    border-radius: Theme.radius-sm; border-width: 1px; border-color: Theme.border-subtle;
+    background: Theme.bg-elevated;
+    VerticalLayout {
+        padding: 1px;
+        HorizontalLayout {
+            height: 25px; padding-left: 9px; padding-right: 14px; spacing: 6px;
+            Label { text: @tr("Name"); horizontal-stretch: 1; }
+            Label { width: 76px; text: root.lang-en ? "Type" : "类型"; }
+            if root.manager : Label { width: 40px; text: root.lang-en ? "Bits" : "位数"; }
+            if root.manager : Label { width: 40px; text: root.lang-en ? "Uses" : "引用"; }
+        }
+        ScrollView {
+            horizontal-scrollbar-policy: always-off;
+            content-width: self.visible-width;
+            content-height: max(self.visible-height, root.rows.length * 30px);
+            if root.rows.length == 0 : Label {
+                x: 8px; height: 30px; text: root.lang-en ? "No keys in library" : "私钥库为空"; color: Theme.text-muted;
+            }
+            for key[i] in root.rows : Rectangle {
+                y: i * 30px; height: 30px;
+                background: root.selected == key.fingerprint ? Theme.bg-active : touch.has-hover ? Theme.bg-hover : transparent;
+                HorizontalLayout {
+                    padding-left: 8px; padding-right: 6px; spacing: 6px;
+                    Label { width: 16px; text: root.selected == key.fingerprint ? "●" : "○"; color: Theme.accent; }
+                    Label { text: key.name; horizontal-stretch: 1; }
+                    Label { text: key.algorithm; width: 76px; }
+                    if root.manager : Label { text: key.bits > 0 ? key.bits : "—"; width: 40px; }
+                    if root.manager : Label { text: key.refs; width: 40px; }
+                }
+                touch := TouchArea { clicked => { root.choose(i); } }
+            }
+        }
+    }
+}
+
+export component KeyManager inherits ModalLayer {
+    in property <bool> lang-en;
+    in property <bool> picking;
+    in property <bool> can-adopt;
+    in property <[KeyLibraryRow]> rows;
+    in-out property <int> index: -1;
+    property <bool> valid: root.index >= 0 && root.index < root.rows.length;
+    property <KeyLibraryRow> current: root.rows[root.index];
+    property <string> mode;
+    property <string> target;
+    property <string> path;
+    property <string> name;
+    property <string> pass;
+    property <string> error;
+    callback browse() -> string;
+    callback change(string,string,string,string) -> string;
+    callback done(string);
+    function reset() { root.mode = ""; root.pass = ""; root.path = ""; root.name = ""; root.error = ""; root.target = ""; }
+    function close() { root.reset(); root.done(""); }
+    function apply() {
+        root.error = root.change(root.mode, root.mode == "import" ? root.path : root.target, root.name, root.pass);
+        if root.error == "" { root.reset(); }
+    }
+    cancel-requested => { if root.mode != "" {root.reset();} else {root.close();} }
+    Rectangle {
+        width: min(parent.width - 16px, 560px); height: min(parent.height - 16px, 416px);
+        x: (parent.width - self.width)/2; y: (parent.height - self.height)/2;
+        background: Theme.popup-bg; border-color: Theme.border-strong; border-width: 1px; border-radius: Theme.radius-md;
+        TouchArea {}
+        VerticalLayout {
+            padding: 15px; spacing: 7px;
+            Label { text: root.lang-en ? "Private key manager" : "私钥管理器"; font-size: Theme.fs-lg; font-weight: 700; }
+            if root.mode == "" : VerticalLayout {
+                spacing: 6px;
+                KeyTable { manager: true; rows: root.rows; selected: root.valid ? root.current.fingerprint : ""; lang-en: root.lang-en; vertical-stretch: 1;
+                    choose(i) => { root.index = i; } }
+                if root.valid : Text {
+                    text: root.current.fingerprint + "\n" + (root.lang-en ? "Source: " : "来源　") + root.current.source + "\n"
+                        + (root.lang-en ? "Sessions: " : "关联会话　") + (root.current.refs > 0 ? root.current.sessions : "—");
+                    color: Theme.text-secondary; font-size: Theme.fs-sm; wrap: char-wrap; overflow: elide; max-height: 84px;
+                }
+                HorizontalLayout { spacing: 5px; alignment: start;
+                    Button { text: root.lang-en ? "Import…" : "导入…"; clicked => {
+                        let p = root.browse(); if p != "" {root.reset(); root.path = p; root.mode = "import";}
+                    } }
+                    if root.can-adopt : Button { text: root.lang-en ? "Add session key" : "导入当前私钥"; clicked => {root.reset(); root.mode = "adopt";} }
+                    Button { text: @tr("Rename"); enabled: root.valid; clicked => {root.reset(); root.name = root.current.name; root.target = root.current.fingerprint; root.mode = "rename";} }
+                    Button { text: @tr("Delete"); enabled: root.valid && root.current.refs == 0;
+                        clicked => {root.reset(); root.target = root.current.fingerprint; root.name = root.current.name; root.mode = "delete";} }
+                }
+            }
+            if root.mode != "" : VerticalLayout {
+                spacing: 8px; alignment: start; vertical-stretch: 1;
+                Label { text: root.mode == "delete" ? (root.lang-en ? "Delete this key?" : "删除这把私钥？") : root.mode == "rename" ? @tr("Rename") : (root.lang-en ? "Import private key" : "导入私钥"); }
+                if root.mode == "delete" : Label { text: root.name; }
+                if root.mode == "import" : Text { text: root.path; color: Theme.text-secondary; wrap: char-wrap; }
+                if root.mode != "delete" : LineEdit {
+                    text <=> root.name; placeholder-text: root.mode == "rename" ? @tr("Name") : (root.lang-en ? "Name (optional)" : "名称（可选）"); }
+                if root.mode == "import" || root.mode == "adopt" : LineEdit {
+                    text <=> root.pass; input-type: password;
+                    placeholder-text: root.lang-en ? "Encrypted PEM passphrase (if required)" : "加密 PEM 识别口令（按需填写）"; }
+                if root.error != "" : Text { text: root.error; color: Theme.danger; wrap: word-wrap; }
+            }
+            HorizontalLayout { alignment: end; spacing: 8px;
+                Button { text: root.mode != "" ? @tr("Cancel") : (root.lang-en ? "Close" : "关闭");
+                    clicked => { if root.mode != "" {root.reset();} else {root.close();} } }
+                if root.mode != "" : Button { text: root.mode == "delete" ? @tr("Delete") : @tr("Save"); primary: true; clicked => {root.apply();} }
+                if root.mode == "" && root.picking : Button { text: root.lang-en ? "Use selected key" : "使用所选私钥"; enabled: root.valid; primary: true;
+                    clicked => {root.done(root.current.fingerprint);} }
+            }
+        }
+    }
+}

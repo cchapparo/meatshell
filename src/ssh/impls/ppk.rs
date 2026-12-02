@@ -53,6 +53,10 @@ pub(crate) fn is_ppk(input: &[u8]) -> bool {
         .eq(PPK_PREFIX.iter().copied())
 }
 
+pub(crate) fn public_key(input: &[u8]) -> Result<russh::keys::PublicKey> {
+    Ok(russh::keys::PublicKey::from_bytes(&parse_ppk(input)?.public)?)
+}
+
 pub(crate) fn decode_ppk(input: &[u8], passphrase: &str) -> Result<PrivateKey> {
     let mut ppk = parse_ppk(input)?;
     decrypt_private_blob(&mut ppk, passphrase)?;

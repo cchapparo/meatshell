@@ -25,6 +25,7 @@ mod editor_syntax;
 mod jump_list;
 mod json_import;
 mod key_input;
+mod key_library;
 mod history;
 pub mod launch;
 mod misc_callbacks;

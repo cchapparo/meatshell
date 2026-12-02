@@ -13,6 +13,7 @@ pub(super) fn connection_snapshot(window: &AppWindow) -> u64 {
         window.get_dialog_user(),
         window.get_dialog_auth(),
         window.get_dialog_password(),
+        window.get_dialog_library_id(),
         window.get_dialog_key_path(),
         window.get_dialog_key_inline(),
         window.get_dialog_proxy_type(),
@@ -26,6 +27,7 @@ pub(super) fn connection_snapshot(window: &AppWindow) -> u64 {
     ] {
         value.as_str().hash(&mut hash);
     }
+    window.get_dialog_library_mode().hash(&mut hash);
     window.get_dialog_key_inline_mode().hash(&mut hash);
     hash.finish()
 }

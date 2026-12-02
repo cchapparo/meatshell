@@ -100,6 +100,8 @@ pub(crate) fn default_quick_panel_height() -> f32 {
 pub struct ConfigFile {
     #[serde(default)]
     pub sessions: Vec<Session>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub key_library: Vec<crate::config::key_library::StoredKey>,
     /// User-managed WSL launch entries. An empty list keeps the implicit default
     /// WSL entry for backwards compatibility.
     #[serde(default)]

@@ -18,6 +18,7 @@ import { Theme, ThemePalette } from "theme.slint";
 import { Sidebar, DiskInfo, NetworkPoint, NetworkHistory } from "sidebar.slint";
 import { TabBar, TabInfo, LaunchItem } from "tabs.slint";
 import { Welcome, SessionInfo } from "welcome.slint";
+import { KeyManager, KeyLibraryRow } from "key_library.slint";
 import { SessionDialog, SessionDraft, PortFwd, TriggerDraft, JumpHop } from "session_dialog.slint";
 import { ConfirmDialog } from "confirm_dialog.slint";
 import { ModalLayer, ModalKind } from "modal.slint";
@@ -40,7 +41,7 @@ import { ComboBox, SpinBox, LineEdit, Button, ScrollView, CheckBox, Palette } fr
 import { CommandPopup, CommandPopupRow } from "command_popup.slint";
 export { CommandPopupRow }
 
-export { SessionInfo, LaunchItem, SessionDraft, JumpHop, TabInfo, SftpEntry, SftpTreeNode, TunnelInfo, QuickCmd, PortFwd, WslProfileInfo, CustomAgentInfo, UpdateMirrorRow, ThemePalette, ColorThemeItem }
+export { KeyLibraryRow, SessionInfo, LaunchItem, SessionDraft, JumpHop, TabInfo, SftpEntry, SftpTreeNode, TunnelInfo, QuickCmd, PortFwd, WslProfileInfo, CustomAgentInfo, UpdateMirrorRow, ThemePalette, ColorThemeItem }
 
 // --- TerminalState ---------------------------------------------------------
 // Per-terminal view-model exposed to Rust. A TabInfo has the metadata; the
@@ -1144,6 +1145,16 @@ export component AppWindow inherits Window {
     in-out property <string> dialog-password;
     in-out property <string> dialog-key-path;
     in-out property <string> dialog-key-inline;
+    in-out property <bool> dialog-library-mode;
+    in-out property <string> dialog-library-id;
+    in-out property <string> dialog-legacy-key;
+    in-out property <[KeyLibraryRow]> library-rows;
+    in-out property <int> library-index;
+    in-out property <bool> library-open;
+    callback open-key-manager();
+    pure callback library-caption(string, [KeyLibraryRow]) -> string;
+    callback library-browse() -> string;
+    callback library-change(string,string,string,string) -> string;
     in-out property <bool> dialog-key-inline-mode: false;
     in-out property <string> dialog-proxy-type: "none";  // "none" | "socks5" | "http"
     in-out property <string> dialog-proxy-hostport;
@@ -1219,6 +1230,7 @@ export component AppWindow inherits Window {
         root.group-dialog-open ? ModalKind.group :
         root.finalshell-key-import-open ? ModalKind.finalshell-key-import :
         root.batch-import-open ? ModalKind.batch-import :
+        root.library-open ? ModalKind.key-library :
         root.dialog-open ? ModalKind.session :
         root.command-popup-open ? ModalKind.command-popup :
         root.quick-cmd-manage-open ? ModalKind.quick-commands :
@@ -4740,7 +4752,19 @@ export component AppWindow inherits Window {
     }
 
     // --- Modal dialog -----------------------------------------------------
+    if root.library-open : KeyManager {
+        is-open: root.library-open; is-mac: root.is-mac; covered: root.active-modal != ModalKind.key-library;
+        lang-en: root.lang-en; rows: root.library-rows; index <=> root.library-index;
+        picking: root.dialog-open; can-adopt: root.dialog-open && root.dialog-legacy-key != "";
+        browse => { root.library-browse() }
+        change(a,id,name,pass) => { root.library-change(a,id,name,pass) }
+        done(id) => { if id != "" && root.dialog-open { root.dialog-library-id = id; root.dialog-library-mode = true; } root.library-open = false; }
+    }
     session-editor := SessionDialog {
+        lang-en: root.lang-en;
+        key-caption: root.library-caption(root.dialog-library-id, root.library-rows);
+        library-rows: root.library-rows; library-mode <=> root.dialog-library-mode; library-id <=> root.dialog-library-id;
+        legacy-key: root.dialog-legacy-key; manage-keys => { root.open-key-manager(); }
         width: parent.width;
         height: parent.height;
         is-open <=> root.dialog-open;
@@ -5400,6 +5424,7 @@ export component AppWindow inherits Window {
                     open-session-log-dir => { root.open-session-log-dir(); }
                     set-paste-confirm-enabled(v) => { root.set-paste-confirm-enabled(v); }
                     set-extra-paste-shortcuts-enabled(v) => { root.set-extra-paste-shortcuts-enabled(v); }
+                    manage-keys => { root.open-key-manager(); }
                     save-global-socks5(enabled, host, port, required) => { root.save-global-socks5(enabled, host, port, required); }
                     set-ssh-keepalive(on, interval, max) => { root.set-ssh-keepalive(on, interval, max); }
                     set-zen-mode(v) => { root.set-zen-mode(v); }

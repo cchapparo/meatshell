@@ -652,6 +652,7 @@ export component InterfacePanel inherits Rectangle {
     callback open-session-log-dir();
     callback set-paste-confirm-enabled(bool);
     callback set-extra-paste-shortcuts-enabled(bool);
+    callback manage-keys();
     callback save-global-socks5(bool, string, string, bool);
     callback set-ssh-keepalive(bool /* enabled */, int /* interval s */, int /* max missed */);
     callback set-zen-mode(bool);
@@ -1580,6 +1581,9 @@ export component InterfacePanel inherits Rectangle {
                 spacing: 0;
                 alignment: start;
 
+                SettingRow { label: root.lang-en ? "SSH private keys" : "SSH 私钥"; desc: root.lang-en ? "Manage keys shared by SSH sessions." : "管理 SSH 会话共用的私钥。";
+                    GhostButton { text: root.lang-en ? "Manage keys…" : "私钥管理器…"; clicked => { root.manage-keys(); } }
+                }
                 SectionHeader { text: root.lang-en ? "GLOBAL SOCKS5 PROXY" : "全局 SOCKS5 代理"; height: 24px; }
                 SettingRow {
                     label: root.lang-en ? "Use SOCKS5 for all SSH servers" : "所有 SSH 服务器使用 SOCKS5";

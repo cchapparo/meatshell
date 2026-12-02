@@ -8,6 +8,7 @@ pub(crate) use finalshell::OriginalPrivateKey;
 #[path = "impls/history.rs"]
 mod history;
 mod jump_chain;
+pub(crate) mod key_library;
 pub(crate) use jump_chain::draft_jump_ids;
 
 pub(crate) use config::*;

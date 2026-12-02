@@ -188,6 +188,8 @@ pub struct Session {
     pub private_key_path: String,
     #[serde(default)]
     pub private_key_inline: Secret,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub library_key: String,
     /// Optional outbound proxy, e.g. "socks5://127.0.0.1:1080" or
     /// "http://user:pass@host:8080". Global SOCKS5 takes precedence when enabled.
     /// Otherwise empty = use $ALL_PROXY, else direct.
@@ -484,6 +486,7 @@ impl Session {
             password: Secret::default(),
             private_key_path: String::new(),
             private_key_inline: Secret::default(),
+            library_key: String::new(),
             proxy: String::new(),
             jump_session_id: String::new(),
             jump_session_ids: Vec::new(),

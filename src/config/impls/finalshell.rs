@@ -10,7 +10,6 @@ use des::cipher::{generic_array::GenericArray, BlockDecrypt, KeyInit};
 use des::Des;
 use serde::Deserialize;
 use std::collections::HashMap;
-use std::io::Read;
 use std::path::Path;
 
 use super::structs::{AuthMethod, PortForward, Secret, Session, SessionKind};
@@ -87,29 +86,7 @@ pub(crate) struct OriginalPrivateKey {
 
 impl OriginalPrivateKey {
     pub fn read(path: &Path, passphrase: Secret) -> Result<Self> {
-        const LIMIT: u64 = 1024 * 1024;
-        let file = std::fs::File::open(path).context(crate::i18n::t(
-            "无法读取私钥文件",
-            "cannot read private key file",
-        ))?;
-        let metadata = file.metadata()?;
-        if !metadata.is_file() || metadata.len() > LIMIT {
-            bail!(crate::i18n::t(
-                "私钥必须是小于 1 MiB 的普通文件",
-                "private key must be a regular file smaller than 1 MiB"
-            ));
-        }
-        let mut raw = zeroize::Zeroizing::new(String::new());
-        file.take(LIMIT + 1).read_to_string(&mut raw).map_err(|_| {
-            anyhow::anyhow!(crate::i18n::t(
-                "私钥文件必须是 UTF-8 文本",
-                "private key file must be UTF-8 text"
-            ))
-        })?;
-        let private_key = Secret::new(std::mem::take(&mut *raw));
-        if private_key.as_str().len() > LIMIT as usize {
-            bail!("private key file exceeds the 1 MiB limit");
-        }
+        let private_key = super::key_library::read_file(path)?;
         let session = Session {
             private_key_inline: private_key.clone(),
             ..Session::new_empty()

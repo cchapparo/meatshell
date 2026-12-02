@@ -552,6 +552,7 @@ pub(super) fn session_from_draft(
         password,
         private_key_path,
         private_key_inline,
+        library_key: String::new(),
         proxy: draft.proxy.to_string(),
         last_used: None,
         group: draft.group.to_string(),

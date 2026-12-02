@@ -406,7 +406,7 @@ impl ConfigStore {
 
     /// Encrypt `plaintext` with ChaCha20-Poly1305 and return
     /// `"enc:v1:<base64url(nonce_12_bytes || ciphertext)>"`.
-    fn encrypt(key: &[u8; 32], plaintext: &str) -> Result<String> {
+    pub(super) fn encrypt(key: &[u8; 32], plaintext: &str) -> Result<String> {
         let cipher = ChaCha20Poly1305::new(key.into());
         let nonce = ChaCha20Poly1305::generate_nonce(&mut OsRng); // 12 random bytes
         let ciphertext = cipher
@@ -424,7 +424,7 @@ impl ConfigStore {
     /// Try to decrypt a value produced by [`Self::encrypt`].
     /// Returns `None` if the string is not an encrypted blob (e.g. a legacy
     /// plaintext value, an empty string, or a tampered/corrupt blob).
-    fn try_decrypt(key: &[u8; 32], s: &str) -> Option<String> {
+    pub(super) fn try_decrypt(key: &[u8; 32], s: &str) -> Option<String> {
         let b64 = s.strip_prefix(Self::ENC_PREFIX)?;
         let blob = URL_SAFE_NO_PAD.decode(b64).ok()?;
         if blob.len() < 12 {

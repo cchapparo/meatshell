@@ -138,6 +138,8 @@ pub(super) fn wire_session_callbacks(
         });
     }
 
+    key_library::register(window, store.clone(), registry.clone());
+    key_library::refresh(window, &store.borrow());
     let editor_test = Rc::new(RefCell::new(crate::session_test::EditorTest::default()));
     session_editor::register(&window, store.clone(), window_id, editor_test.clone());
     {
@@ -206,6 +208,7 @@ pub(super) fn wire_session_callbacks(
             w.set_dialog_user("root".into());
             w.set_dialog_auth("password".into());
             w.set_dialog_password("".into());
+            key_library::prepare(&w, &store_ng.borrow(), None);
             w.set_dialog_key_path("".into());
             w.set_dialog_key_inline("".into());
             w.set_dialog_key_inline_mode(false);
@@ -435,6 +438,7 @@ pub(super) fn wire_session_callbacks(
                 // Start blank; the dialog only loads saved credentials after
                 // opt-in, initially masked. Blank on save still retains them (#10).
                 w.set_dialog_password("".into());
+                key_library::prepare(&w, &store, Some(session));
                 w.set_dialog_key_path(session.private_key_path.clone().into());
                 w.set_dialog_key_inline("".into());
                 w.set_dialog_key_inline_mode(!session.private_key_inline.is_empty());
@@ -860,7 +864,11 @@ pub(super) fn wire_session_callbacks(
                 };
             // Saving and testing use the same draft conversion, including blank-secret retention.
             let existing = store.borrow().get(&id).cloned();
-            let new_session = session_from_draft(&draft, existing.as_ref(), forwards, triggers);
+            let mut new_session = session_from_draft(&draft, existing.as_ref(), forwards, triggers);
+            if let Err(e) = key_library::apply(&store.borrow(), &draft, existing.as_ref(), &mut new_session) {
+                if let Some(w) = weak.upgrade() { w.set_dialog_test_status(e.to_string().into()); }
+                return;
+            }
             if new_session.kind == crate::config::SessionKind::Rdp {
                 if let Err(message) = crate::rdp::validate_options(&new_session) {
                     if let Some(w) = weak.upgrade() {
@@ -879,6 +887,8 @@ pub(super) fn wire_session_callbacks(
                 let mut s = store.borrow_mut();
                 s.upsert(new_session);
                 if let Err(err) = s.save() {
+                    if let Some(old) = existing { s.upsert(old); }
+                    else { s.cache.sessions.retain(|row| row.id != id); }
                     tracing::warn!("failed to save config: {err:#}");
                     if let Some(w) = weak.upgrade() {
                         w.set_dialog_test_status(err.to_string().into());
@@ -968,7 +978,11 @@ pub(super) fn wire_session_callbacks(
                         return;
                     }
                 };
-            let session = session_from_draft(&draft, existing.as_ref(), forwards, triggers);
+            let mut session = session_from_draft(&draft, existing.as_ref(), forwards, triggers);
+            if let Err(e) = key_library::apply(&store.borrow(), &draft, existing.as_ref(), &mut session) {
+                if let Some(w) = weak.upgrade() { w.set_dialog_test_status(e.to_string().into()); }
+                return;
+            }
             let weak_done = weak.clone();
 
             if kind == "ssh" {
@@ -1700,6 +1714,7 @@ pub(super) fn listen_for_config_changes(ctx: &WinCtx, sessions_model: &Rc<VecMod
                 apply_dark_mode(&w, &bufs, theme_pref_is_dark(&store.borrow()));
                 // Language translations are process-global; refresh our flag only.
                 w.set_lang_en(crate::i18n::is_en());
+                key_library::refresh(&w, &store.borrow());
                 w.invoke_refresh_quick_connect();
                 // Command-bar visibility is a global preference.
                 w.set_cmd_bar_hidden(store.borrow().cmd_bar_hidden());

@@ -1,3 +1,4 @@
+import { ModalLayer } from "modal.slint";
 import { AppMenuItem } from "widgets.slint";
 import { WindowTitleBar, WindowResizeEdges } from "window_chrome.slint";
 import { Theme, ThemePalette } from "theme.slint";
@@ -15,11 +16,19 @@ component CellText inherits Text {
 
 component Columns inherits HorizontalLayout {
     in property <string> name;
+    in property <image> flag;
     in property <string> host;
     in property <string> port;
     in property <string> user;
     spacing: 8px; padding-left: 9px; padding-right: 9px;
-    CellText { text: root.name; horizontal-stretch: 4; min-width: 24px; preferred-width: 24px; }
+    HorizontalLayout {
+        horizontal-stretch: 4; min-width: 24px; preferred-width: 24px; spacing: 5px;
+        if root.flag.width > 0 : Image {
+            source: root.flag; width: 18px * Theme.ui-scale; height: self.width;
+            y: (parent.height - self.height) / 2; image-fit: contain;
+        }
+        CellText { text: root.name; horizontal-stretch: 1; min-width: 0px; }
+    }
     CellText { text: root.host; horizontal-stretch: 5; min-width: 24px; preferred-width: 24px; }
     CellText { text: root.port; width: 52px * Theme.ui-scale; }
     CellText { text: root.user; width: 68px * Theme.ui-scale; }
@@ -58,6 +67,20 @@ export component QuickConnectWindow inherits Window {
     callback open-session(string);
     callback close-window();
     callback manage(string, string, string);
+    callback rename-session(string, string) -> string;
+    in-out property <string> rename-id;
+    in-out property <string> rename-value;
+    property <string> rename-error;
+    function begin-rename() {
+        if root.selected < 0 || root.current.id == "" || root.current.builtin { return; }
+        root.rename-value = root.current.name;
+        root.rename-error = "";
+        root.rename-id = root.current.id;
+    }
+    function finish-rename() {
+        root.rename-error = root.rename-session(root.rename-id, root.rename-value);
+        if root.rename-error == "" { root.rename-id = ""; search.focus(); }
+    }
     callback menu-action(string, string, string);
     property <string> menu-page;
     property <string> target-id;
@@ -65,6 +88,7 @@ export component QuickConnectWindow inherits Window {
     property <length> menu-x;
     property <length> menu-y;
     property <int> menu-index;
+    property <int> move-action-index;
     property <bool> group-editable: root.target-group != "" && root.target-group != "default"
         && root.target-group != "system" && root.target-group != "agents";
     property <[PickerAction]> actions: root.menu-page == "groups" ? [
@@ -73,6 +97,7 @@ export component QuickConnectWindow inherits Window {
         {label: @tr("Delete group"), glyph: "\u{E872}", action: "delete-group", available: root.group-editable && root.group-empty(root.target-group)}
     ] : [
         {label: @tr("Edit"), glyph: "\u{E3C9}", action: "edit", available: true},
+        {label: @tr("Rename") + "   F2", glyph: "\u{E264}", action: "rename", available: true},
         {label: @tr("Duplicate"), glyph: "\u{E14D}", action: "duplicate", available: true},
         {label: @tr("Move to") + "  ›", glyph: "\u{E2C7}", action: "destinations", available: true},
         {label: root.lang-en ? "Move up" : "上移", glyph: "\u{E5D8}", action: "up", available: root.query == "" && root.selected > 0 && root.rows[root.selected - 1].group == root.target-group},
@@ -94,17 +119,19 @@ export component QuickConnectWindow inherits Window {
         let moving = root.menu-page == "destinations";
         if index < 0 || index >= root.menu-count { return; }
         if moving && index == 0 {
-            root.menu-page = "sessions"; root.menu-index = 2; menu-scroll.content-y = 0px; return;
+            root.menu-page = "sessions"; root.menu-index = root.move-action-index; menu-scroll.content-y = 0px; return;
         }
         let action = moving ? "move" : root.actions[index].action;
         let group = moving ? root.move-groups[index - 1] : root.target-group;
         if moving ? group == root.target-group : !root.actions[index].available { return; }
         if action == "destinations" {
+            root.move-action-index = index;
             root.menu-page = action; root.menu-index = 0; menu-scroll.content-y = 0px; return;
         }
         let id = root.target-id;
         root.dismiss-menu();
-        root.menu-action(action, id, action == "new-group" ? "" : group);
+        if action == "rename" { root.begin-rename(); }
+        else { root.menu-action(action, id, action == "new-group" ? "" : group); }
     }
     public function focus-search() { search.focus(); }
     public function choose(index: int) {
@@ -116,9 +143,11 @@ export component QuickConnectWindow inherits Window {
     }
 
     FocusScope {
+        enabled: root.rename-id == "";
         forward-focus: search;
         capture-key-pressed(e) => {
-            if e.text == Key.Escape { root.close-window(); accept }
+            if e.text == Key.F2 { root.begin-rename(); accept }
+            else if e.text == Key.Escape { root.close-window(); accept }
             else if (e.text == Key.UpArrow || e.text == Key.DownArrow) && root.rows.length > 0 {
                 root.choose(clamp(root.selected + (e.text == Key.UpArrow ? -1 : 1), 0, root.rows.length - 1)); accept
             } else { reject }
@@ -214,7 +243,7 @@ export component QuickConnectWindow inherits Window {
                             y: i * list.row-height; height: list.row-height;
                             background: root.selected == i ? Theme.bg-active : row-touch.has-hover ? Theme.bg-hover : Theme.bg-panel;
                             Columns {
-                                name: row.name; host: row.serial-detail != "" ? row.serial-detail : row.host;
+                                flag: row.flag; name: row.name; host: row.serial-detail != "" ? row.serial-detail : row.host;
                                 port: row.port > 0 && row.serial-detail == "" ? row.port : ""; user: row.user;
                             }
                             if root.selected == i : Rectangle { x: 0px; width: 2px; background: Theme.accent; }
@@ -247,7 +276,7 @@ export component QuickConnectWindow inherits Window {
         key-pressed(e) => {
             if e.text == Key.Escape { root.dismiss-menu(); }
             else if e.text == Key.Return || e.text == " " { root.run-menu(root.menu-index); }
-            else if e.text == Key.RightArrow && root.menu-page == "sessions" && root.menu-index == 2 { root.run-menu(2); }
+            else if e.text == Key.RightArrow && root.menu-page == "sessions" && root.actions[root.menu-index].action == "destinations" { root.run-menu(root.menu-index); }
             else if e.text == Key.LeftArrow && root.menu-page == "destinations" { root.run-menu(0); }
             else if e.text == Key.DownArrow || e.text == Key.UpArrow {
                 root.menu-index = mod(root.menu-index + (e.text == Key.DownArrow ? 1 : root.menu-count - 1), root.menu-count);
@@ -292,6 +321,29 @@ export component QuickConnectWindow inherits Window {
                         selected: root.menu-index == i + 1;
                         highlight => { root.menu-index = i + 1; } activate => { root.run-menu(i + 1); }
                     }
+                }
+            }
+        }
+    }
+    if root.rename-id != "" : ModalLayer {
+        is-open: root.rename-id != ""; is-mac: root.is-mac;
+        cancel-requested => { root.rename-id = ""; search.focus(); }
+        focus-initial => { name-input.focus(); name-input.select-all(); }
+        Rectangle {
+            width: min(340px, parent.width - 24px); height: form.preferred-height;
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            background: Theme.popup-bg; border-color: Theme.border-strong;
+            border-width: 1px; border-radius: Theme.radius-md;
+            TouchArea {}
+            form := VerticalLayout {
+                padding: 16px; spacing: 10px;
+                Text { text: root.lang-en ? "Rename session" : "重命名会话"; color: Theme.text-primary; font-weight: 700; }
+                name-input := LineEdit { text <=> root.rename-value; accepted => { root.finish-rename(); } }
+                if root.rename-error != "" : Text { text: root.rename-error; color: Theme.danger; wrap: word-wrap; }
+                HorizontalLayout {
+                    alignment: end; spacing: 8px;
+                    Button { text: @tr("Cancel"); clicked => { root.rename-id = ""; search.focus(); } }
+                    Button { text: @tr("Save"); primary: true; clicked => { root.finish-rename(); } }
                 }
             }
         }

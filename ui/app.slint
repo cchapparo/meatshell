@@ -1268,6 +1268,7 @@ export component AppWindow inherits Window {
     callback paste-confirm-cancelled();
     callback connect-session(string /* session-id */);
     callback edit-session(string /* session-id */);
+    callback rename-saved-session(string, string) -> string;
     callback duplicate-session(string /* session-id */);
     callback move-session(string /* session-id */, string /* group */);
     callback reorder-session(string /* session-id */, int /* dir: -1 up, 1 down */) -> bool;

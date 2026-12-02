@@ -96,6 +96,7 @@ fn tab(id: &str) -> TabInfo {
         title_len: 4,
         kind: "terminal".into(),
         connected: true,
+        flag: Default::default(),
         local: false,
     }
 }

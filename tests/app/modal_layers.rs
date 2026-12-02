@@ -382,11 +382,24 @@ fn wire_fixture_sessions(
     store: Rc<RefCell<ConfigStore>>,
     sessions: Rc<VecModel<SessionInfo>>,
 ) {
+    let registry = Rc::new(WindowRegistry::default());
+    let owner = ui.as_weak();
+    let config = store.clone();
+    let model = sessions.clone();
+    registry.add_config_listener(
+        99,
+        Rc::new(move || {
+            super::session_callbacks::sync_sessions_for_window(&owner, &config.borrow(), &model);
+            if let Some(window) = owner.upgrade() {
+                window.invoke_refresh_quick_connect();
+            }
+        }),
+    );
     wire_session_callbacks(
         ui,
         99,
         store,
-        Rc::new(WindowRegistry::default()),
+        registry,
         sessions,
         Default::default(),
         Default::default(),
@@ -993,6 +1006,73 @@ fn quick_connect_context_edit_uses_the_clicked_session_and_can_save_or_cancel() 
                 assert_eq!(store.borrow().get(&a.id).unwrap().name, "First");
             }
         }
+        std::fs::remove_file(path).unwrap();
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
+fn quick_connect_f2_and_context_rename_saved_session() {
+    std::thread::spawn(|| {
+        let (main, _, windows) = host();
+        let popup = QuickConnectWindow::new().unwrap();
+        let path = std::env::temp_dir().join(format!("quick-rename-{}.json", uuid::Uuid::new_v4()));
+        let mut saved = Session::new_empty();
+        saved.name = "Original".into();
+        saved.host = "8.8.8.8".into();
+        let store = Rc::new(RefCell::new(crate::config::fixture_store(
+            path.clone(),
+            vec![saved.clone()],
+        )));
+        let sessions = Rc::new(VecModel::default());
+        sync_sessions_to_model(&store.borrow(), &sessions);
+        wire_fixture_sessions(&main, store.clone(), sessions.clone());
+        quick_connect::wire(&main, &popup, store.clone(), sessions);
+        main.invoke_open_quick_connect();
+        popup.set_is_mac(false);
+        popup.set_group("default".into());
+        popup.invoke_refresh();
+        let surface = windows.borrow()[1].clone();
+        surface.set_size(slint::PhysicalSize::new(1000, 850));
+        settle(&surface);
+        assert!(popup.get_rows().row_data(0).unwrap().flag.size().width > 0);
+        key(&surface, Key::F2);
+        settle(&surface);
+        assert_eq!(popup.get_rename_id(), saved.id.as_str());
+        key(&surface, "X");
+        assert_eq!(
+            popup.get_rename_value(),
+            "X",
+            "typing replaces the selected name"
+        );
+        key(&surface, Key::Escape);
+        assert_eq!(popup.get_rename_id(), "");
+        assert_eq!(store.borrow().get(&saved.id).unwrap().name, "Original");
+        fn click(surface: &MinimalSoftwareWindow, button: PointerEventButton, x: f32, y: f32) {
+            let position = slint::LogicalPosition::new(x, y);
+            surface.dispatch_event(WindowEvent::PointerPressed { position, button });
+            surface.dispatch_event(WindowEvent::PointerReleased { position, button });
+        }
+        click(&surface, PointerEventButton::Right, 250., 132.);
+        settle(&surface);
+        click(&surface, PointerEventButton::Left, 280., 181.);
+        settle(&surface);
+        assert_eq!(popup.get_rename_value(), "Original");
+        popup.set_rename_value("  ".into());
+        key(&surface, Key::Return);
+        assert_eq!(popup.get_rename_id(), saved.id.as_str());
+        popup.set_rename_value(" New name ".into());
+        key(&surface, Key::Return);
+        settle(&surface);
+        assert!(popup.window().is_visible());
+        assert_eq!(popup.get_rename_id(), "");
+        assert_eq!(popup.get_rows().row_data(0).unwrap().name, "New name");
+        let s = store.borrow();
+        assert_eq!(s.get(&saved.id).unwrap().host, saved.host);
+        let disk: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(disk["sessions"][0]["name"], "New name");
         std::fs::remove_file(path).unwrap();
     })
     .join()

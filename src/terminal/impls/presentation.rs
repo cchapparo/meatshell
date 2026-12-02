@@ -356,7 +356,7 @@ thread_local! {
         RefCell::new(HashMap::new());
 }
 
-fn twemoji_image(grapheme: &str) -> Option<slint::Image> {
+pub(crate) fn twemoji_image(grapheme: &str) -> Option<slint::Image> {
     TWEMOJI_CACHE.with(|cache| {
         if let Some(image) = cache.borrow().get(grapheme) {
             return image.clone();

@@ -147,6 +147,13 @@ pub(super) fn wire(
     picker.on_win_drag(move || drag_native_window(&weak));
     let weak = picker.as_weak();
     picker.on_win_resize(move |dir| resize_native_window(&weak, dir));
+    let owner = main.as_weak();
+    picker.on_rename_session(move |id, name| {
+        owner
+            .upgrade()
+            .map(|w| w.invoke_rename_saved_session(id, name))
+            .unwrap_or_else(|| t("窗口已关闭", "Window closed").into())
+    });
     let all = sessions.clone();
     picker.on_group_empty(move |g| !all.iter().any(|r| r.group == g && !r.id.is_empty()));
     let weak = picker.as_weak();
@@ -190,6 +197,7 @@ pub(super) fn wire(
             return;
         }
         p.invoke_dismiss_menu();
+        p.set_rename_id(SharedString::new());
         let pos = p.window().position();
         let size = p.window().size().to_logical(p.window().scale_factor());
         let next = QuickConnectPreferences {

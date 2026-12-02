@@ -6,6 +6,7 @@ export struct SessionInfo {
     id: string,
     name: string,
     host: string,
+    flag: image,
     serial-detail: string, // device, baud rate and framing; empty for non-serial sessions
     port: int,
     user: string,
@@ -270,7 +271,8 @@ component SessionRow inherits Rectangle {
             y: (parent.height - self.height) / 2;
             border-radius: 3px;
             background: Theme.bg-elevated;
-            Text {
+            if root.session.flag.width > 0 : Image { source: root.session.flag; image-fit: contain; }
+            if root.session.flag.width == 0 : Text {
                 text: root.system-row ? "\u{E30A}" : "\u{E875}";   // terminal / server
                 font-family: "Material Icons";
                 color: Theme.text-secondary;

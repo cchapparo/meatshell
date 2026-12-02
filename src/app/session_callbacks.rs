@@ -530,6 +530,38 @@ pub(super) fn wire_session_callbacks(
         });
     }
 
+    {
+        let store = store.clone();
+        let registry = registry.clone();
+        window.on_rename_saved_session(move |id, name| {
+            let name = name.trim();
+            if name.is_empty() {
+                return t("请输入会话名称", "Enter a session name").into();
+            }
+            {
+                let mut store = store.borrow_mut();
+                let Some(index) = store.cache.sessions.iter().position(|row| row.id == id.as_str())
+                else {
+                    return t("找不到会话", "Session no longer exists").into();
+                };
+                if store.cache.sessions[index].name == name {
+                    return SharedString::new();
+                }
+                let old = std::mem::replace(&mut store.cache.sessions[index].name, name.to_owned());
+                if let Err(e) = store.save() {
+                    store.cache.sessions[index].name = old;
+                    tracing::warn!("save renamed session: {e}");
+                    return t(
+                        "保存失败，请检查配置文件后重试",
+                        "Could not save. Check the configuration file and try again.",
+                    ).into();
+                }
+            }
+            registry.broadcast_config_changed();
+            SharedString::new()
+        });
+    }
+
     // Duplicate a session: clone it with a fresh id and a " (copy)" name (#41).
     {
         let weak = window.as_weak();
@@ -1327,6 +1359,7 @@ pub(super) fn wire_session_callbacks(
                 id: tab_id.clone().into(),
                 title_len: tab_title_len(&tab_title),
                 title: tab_title.into(),
+                flag: super::session_flags::flag(&session),
                 kind: "terminal".into(),
                 connected: false,
                 // Local shells offer "Add to session list" (#501).

@@ -4,6 +4,7 @@ import { IconButton } from "widgets.slint";
 export struct TabInfo {
     id: string,
     title: string,
+    flag: image,
     title_len: int,
     kind: string,   // "welcome" | "terminal" | "editor" (#494)
     // terminal: session connected. editor: no unsaved edits.
@@ -136,6 +137,10 @@ component SingleTab inherits Rectangle {
                 : (info.connected ? Theme.success : Theme.warning);
         }
 
+        if info.flag.width > 0 : Image {
+            source: info.flag; width: 18px * Theme.ui-scale; height: self.width;
+            y: (parent.height - self.height) / 2; image-fit: contain;
+        }
         title-text := Text {
             text: info.title;
             color: active ? Theme.text-primary : Theme.text-secondary;

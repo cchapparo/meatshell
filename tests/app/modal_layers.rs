@@ -948,7 +948,7 @@ fn quick_connect_scrollbars_reach_hidden_folders_and_sessions() {
 }
 
 #[test]
-fn quick_connect_context_edit_uses_the_clicked_session_and_can_save_or_cancel() {
+fn quick_connect_context_connect_and_edit_use_the_clicked_session() {
     std::thread::spawn(|| {
         let (main, main_surface, windows) = host();
         let popup = QuickConnectWindow::new().unwrap();
@@ -977,6 +977,20 @@ fn quick_connect_context_edit_uses_the_clicked_session_and_can_save_or_cancel() 
             surface.dispatch_event(WindowEvent::PointerPressed { position, button });
             surface.dispatch_event(WindowEvent::PointerReleased { position, button });
         }
+        let connected = Rc::new(RefCell::new(Vec::new()));
+        let received = connected.clone();
+        main.on_connect_session(move |id| received.borrow_mut().push(id.to_string()));
+        popup.set_is_mac(false);
+        settle(&surface);
+        popup.invoke_choose(0);
+        click(&surface, PointerEventButton::Right, 250., 164.);
+        settle(&surface);
+        click(&surface, PointerEventButton::Left, 280., 182.);
+        settle(&main_surface);
+        assert_eq!(connected.borrow().as_slice(), &[b.id.as_str()]);
+        assert!(!popup.window().is_visible());
+
+        main.invoke_open_quick_connect();
         for mac in [false, true] {
             popup.set_is_mac(mac);
             let row_y = if mac { 154. } else { 164. };
@@ -985,7 +999,7 @@ fn quick_connect_context_edit_uses_the_clicked_session_and_can_save_or_cancel() 
             click(&surface, PointerEventButton::Right, 250., row_y);
             settle(&surface);
             assert!(!main.get_dialog_open());
-            click(&surface, PointerEventButton::Left, 280., row_y + 18.);
+            click(&surface, PointerEventButton::Left, 280., row_y + 50.);
             settle(&main_surface);
             assert!(main.get_dialog_open(), "Edit must open the session form");
             assert_eq!(main.get_dialog_id(), b.id.as_str());
@@ -1056,7 +1070,7 @@ fn quick_connect_f2_and_context_rename_saved_session() {
         }
         click(&surface, PointerEventButton::Right, 250., 132.);
         settle(&surface);
-        click(&surface, PointerEventButton::Left, 280., 181.);
+        click(&surface, PointerEventButton::Left, 280., 213.);
         settle(&surface);
         assert_eq!(popup.get_rename_value(), "Original");
         popup.set_rename_value("  ".into());

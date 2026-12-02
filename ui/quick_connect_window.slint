@@ -96,6 +96,7 @@ export component QuickConnectWindow inherits Window {
         {label: @tr("Edit group"), glyph: "\u{E3C9}", action: "edit-group", available: root.group-editable},
         {label: @tr("Delete group"), glyph: "\u{E872}", action: "delete-group", available: root.group-editable && root.group-empty(root.target-group)}
     ] : [
+        {label: root.lang-en ? "Connect" : "连接", glyph: "\u{E037}", action: "connect", available: true},
         {label: @tr("Edit"), glyph: "\u{E3C9}", action: "edit", available: true},
         {label: @tr("Rename") + "   F2", glyph: "\u{E264}", action: "rename", available: true},
         {label: @tr("Duplicate"), glyph: "\u{E14D}", action: "duplicate", available: true},

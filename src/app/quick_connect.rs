@@ -271,6 +271,7 @@ pub(super) fn wire(
             return;
         };
         match action.as_str() {
+            "connect" => p.invoke_open_session(id),
             "duplicate" => main.invoke_duplicate_session(id),
             "delete" => main.invoke_remove_session(id),
             "move" => main.invoke_move_session(id, group),

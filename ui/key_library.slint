@@ -87,10 +87,17 @@ export component KeyManager inherits ModalLayer {
                 spacing: 6px;
                 KeyTable { manager: true; rows: root.rows; selected: root.valid ? root.current.fingerprint : ""; lang-en: root.lang-en; vertical-stretch: 1;
                     choose(i) => { root.index = i; } }
-                if root.valid : Text {
-                    text: root.current.fingerprint + "\n" + (root.lang-en ? "Source: " : "来源　") + root.current.source + "\n"
-                        + (root.lang-en ? "Sessions: " : "关联会话　") + (root.current.refs > 0 ? root.current.sessions : "—");
-                    color: Theme.text-secondary; font-size: Theme.fs-sm; wrap: char-wrap; overflow: elide; max-height: 84px;
+                if root.valid : ScrollView {
+                    height: 66px; horizontal-scrollbar-policy: always-off;
+                    content-width: self.visible-width;
+                    content-height: max(self.visible-height, details.preferred-height);
+                    details := VerticalLayout {
+                        alignment: start; spacing: 2px;
+                        Text { text: root.current.fingerprint; color: Theme.text-primary; font-size: Theme.fs-sm; wrap: char-wrap; }
+                        Text { text: (root.lang-en ? "Source: " : "来源　") + root.current.source; color: Theme.text-secondary; font-size: Theme.fs-sm; wrap: char-wrap; }
+                        Text { text: (root.lang-en ? "Sessions: " : "关联会话　") + (root.current.refs > 0 ? root.current.sessions : "—");
+                            color: Theme.text-secondary; font-size: Theme.fs-sm; wrap: char-wrap; }
+                    }
                 }
                 HorizontalLayout { spacing: 5px; alignment: start;
                     Button { text: root.lang-en ? "Import…" : "导入…"; clicked => {

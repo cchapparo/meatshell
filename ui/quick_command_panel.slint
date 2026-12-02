@@ -1,3 +1,4 @@
+import { AppMenuItem } from "widgets.slint";
 import { LineEdit, Button } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 
@@ -29,36 +30,7 @@ export struct QuickCommandTile {
     header: bool,
 }
 
-component CommandMenuItem inherits Rectangle {
-    in property <string> label;
-    in property <string> glyph;
-    in property <bool> selected: false;
-    in property <bool> destructive: false;
-    callback activate();
-    callback highlight();
-    height: 32px;
-    border-radius: Theme.radius-sm;
-    background: root.selected ? Theme.bg-hover : transparent;
-    accessible-role: button;
-    accessible-label: root.label;
-    action-area := TouchArea {
-        mouse-cursor: pointer;
-        moved => { root.highlight(); }
-        clicked => { root.activate(); }
-    }
-    HorizontalLayout {
-        padding-left: 9px; padding-right: 9px; spacing: 8px;
-        Text {
-            text: root.glyph; font-family: "Material Icons";
-            color: root.destructive ? Theme.danger : Theme.text-secondary;
-            font-size: Theme.fs-sm; vertical-alignment: center;
-        }
-        Text {
-            text: root.label; color: root.destructive ? Theme.danger : Theme.text-primary;
-            font-size: Theme.fs-sm; vertical-alignment: center; horizontal-stretch: 1;
-        }
-    }
-}
+
 
 // Compact names flow from left to right and wrap to the next line.
 export component QuickCommandPanel inherits Rectangle {
@@ -283,19 +255,19 @@ export component QuickCommandPanel inherits Rectangle {
                 border-color: Theme.border-subtle;
                 VerticalLayout {
                     padding: 4px; spacing: 0;
-                    CommandMenuItem {
+                    AppMenuItem {
                         label: @tr("Edit"); glyph: "\u{E3C9}";
                         selected: root.context-selection == 0;
                         highlight => { root.context-selection = 0; }
                         activate => { root.context-action(0); }
                     }
-                    CommandMenuItem {
+                    AppMenuItem {
                         label: @tr("Copy"); glyph: "\u{E14D}";
                         selected: root.context-selection == 1;
                         highlight => { root.context-selection = 1; }
                         activate => { root.context-action(1); }
                     }
-                    CommandMenuItem {
+                    AppMenuItem {
                         label: @tr("Delete"); glyph: "\u{E872}";
                         destructive: true;
                         selected: root.context-selection == 2;

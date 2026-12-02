@@ -933,3 +933,68 @@ fn quick_connect_scrollbars_reach_hidden_folders_and_sessions() {
     .join()
     .unwrap();
 }
+
+#[test]
+fn quick_connect_context_edit_uses_the_clicked_session_and_can_save_or_cancel() {
+    std::thread::spawn(|| {
+        let (main, main_surface, windows) = host();
+        let popup = QuickConnectWindow::new().unwrap();
+        let path = std::env::temp_dir().join(format!("quick-edit-{}.json", uuid::Uuid::new_v4()));
+        let mut a = Session::new_empty();
+        a.host = "first.example".into();
+        a.name = "First".into();
+        let mut b = Session::new_empty();
+        b.host = "second.example".into();
+        b.name = "Second".into();
+        let store = Rc::new(RefCell::new(crate::config::fixture_store(
+            path.clone(),
+            vec![a.clone(), b.clone()],
+        )));
+        let sessions = Rc::new(VecModel::default());
+        sync_sessions_to_model(&store.borrow(), &sessions);
+        wire_fixture_sessions(&main, store.clone(), sessions.clone());
+        quick_connect::wire(&main, &popup, store.clone(), sessions);
+        main.invoke_open_quick_connect();
+        let surface = windows.borrow()[1].clone();
+        surface.set_size(slint::PhysicalSize::new(1000, 850));
+        popup.set_group("default".into());
+        popup.invoke_refresh();
+        fn click(surface: &MinimalSoftwareWindow, button: PointerEventButton, x: f32, y: f32) {
+            let position = slint::LogicalPosition::new(x, y);
+            surface.dispatch_event(WindowEvent::PointerPressed { position, button });
+            surface.dispatch_event(WindowEvent::PointerReleased { position, button });
+        }
+        for mac in [false, true] {
+            popup.set_is_mac(mac);
+            let row_y = if mac { 154. } else { 164. };
+            settle(&surface);
+            popup.invoke_choose(0);
+            click(&surface, PointerEventButton::Right, 250., row_y);
+            settle(&surface);
+            assert!(!main.get_dialog_open());
+            click(&surface, PointerEventButton::Left, 280., row_y + 18.);
+            settle(&main_surface);
+            assert!(main.get_dialog_open(), "Edit must open the session form");
+            assert_eq!(main.get_dialog_id(), b.id.as_str());
+            assert_eq!(main.get_dialog_host(), "second.example");
+            assert!(!popup.window().is_visible());
+            main.set_dialog_name("Edited".into());
+            if !mac {
+                key(&main_surface, Key::Escape);
+                assert!(popup.window().is_visible());
+                assert_eq!(store.borrow().get(&b.id).unwrap().name, "Second");
+            } else {
+                // In the 850px fixture the form reaches its height limit; the
+                // pinned Save button is always in the bottom-right of the card.
+                click(&main_surface, PointerEventButton::Left, 660., 801.);
+                settle(&main_surface);
+                assert!(!main.get_dialog_open(), "Save should dismiss the form");
+                assert_eq!(store.borrow().get(&b.id).unwrap().name, "Edited");
+                assert_eq!(store.borrow().get(&a.id).unwrap().name, "First");
+            }
+        }
+        std::fs::remove_file(path).unwrap();
+    })
+    .join()
+    .unwrap();
+}

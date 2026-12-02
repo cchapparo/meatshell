@@ -4,6 +4,7 @@ use super::*;
 use crate::config::QuickConnectPreferences;
 
 fn refresh(picker: &QuickConnectWindow, sessions: &VecModel<SessionInfo>, preferred: &str) {
+    picker.invoke_dismiss_menu();
     let group = picker.get_group();
     let query = picker.get_query().trim().to_lowercase();
     let mut groups = vec![SharedString::new()];
@@ -188,6 +189,7 @@ pub(super) fn wire(
         if !p.window().is_visible() {
             return;
         }
+        p.invoke_dismiss_menu();
         let pos = p.window().position();
         let size = p.window().size().to_logical(p.window().scale_factor());
         let next = QuickConnectPreferences {
@@ -228,8 +230,8 @@ pub(super) fn wire(
             main.invoke_connect_session(id);
         }
     });
-    let return_after_new = Rc::new(Cell::new(false));
-    let pending = return_after_new.clone();
+    let return_after_editor = Rc::new(Cell::new(false));
+    let pending = return_after_editor.clone();
     let weak = picker.as_weak();
     let owner = main.as_weak();
     main.on_quick_connect_editor_finished(move |cancelled| {
@@ -240,6 +242,19 @@ pub(super) fn wire(
                 show_picker(&p);
             }
         }
+    });
+    let weak = picker.as_weak();
+    picker.on_menu_action(move |action, id, group| {
+        // Finish dispatching the menu event before hiding its window or
+        // replacing its session model. Carry the stable ID across that boundary.
+        let weak = weak.clone();
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            if let Some(p) = weak.upgrade() {
+                if p.window().is_visible() {
+                    p.invoke_manage(action, id, group);
+                }
+            }
+        });
     });
     let owner = main.as_weak();
     let weak = picker.as_weak();
@@ -269,10 +284,13 @@ pub(super) fn wire(
                 p.invoke_close_window();
                 main.window().with_winit_window(|w| w.focus_window());
                 match action.as_str() {
-                    "edit" => main.invoke_edit_session(id),
+                    "edit" => {
+                        main.invoke_edit_session(id);
+                        return_after_editor.set(main.get_dialog_open());
+                    }
                     "new" => {
                         main.invoke_new_session_clicked();
-                        return_after_new.set(main.get_dialog_open());
+                        return_after_editor.set(main.get_dialog_open());
                         if !is_reserved_session_group(group.as_str()) && group != "agents" {
                             main.set_dialog_group(group);
                         }

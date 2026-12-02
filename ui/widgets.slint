@@ -381,3 +381,37 @@ export component DockExpandButton inherits Rectangle {
         }
     }
 }
+
+export component AppMenuItem inherits Rectangle {
+    in property <string> label;
+    in property <string> glyph;
+    in property <bool> selected: false;
+    in property <bool> destructive: false;
+    in property <bool> available: true;
+    opacity: root.available ? 1 : 0.45;
+    accessible-enabled: root.available;
+    callback activate();
+    callback highlight();
+    height: 32px;
+    border-radius: Theme.radius-sm;
+    background: root.selected ? Theme.bg-hover : transparent;
+    accessible-role: button;
+    accessible-label: root.label;
+    action-area := TouchArea {
+        enabled: root.available; mouse-cursor: pointer;
+        moved => { root.highlight(); }
+        clicked => { root.activate(); }
+    }
+    HorizontalLayout {
+        padding-left: 9px; padding-right: 9px; spacing: 8px;
+        Text {
+            text: root.glyph; font-family: "Material Icons";
+            color: root.destructive ? Theme.danger : Theme.text-secondary;
+            font-size: Theme.fs-sm; vertical-alignment: center;
+        }
+        Text {
+            text: root.label; color: root.destructive ? Theme.danger : Theme.text-primary;
+            font-size: Theme.fs-sm; vertical-alignment: center; horizontal-stretch: 1;
+        }
+    }
+}

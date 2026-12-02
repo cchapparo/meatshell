@@ -266,6 +266,29 @@ fn network_graph_renders_both_directions_at_reference_size_and_inspects_real_sam
                     );
                 }
             }
+            if !dark {
+                // A fixed-width axis used to elide all three unit suffixes.
+                let original = ui.get_net_top_history();
+                let mut history = original.clone();
+                let mut with_suffix = |suffix: &str| {
+                    history.maximum = format!("338.7{suffix}").into();
+                    history.middle = format!("225.8{suffix}").into();
+                    history.lower = format!("112.9{suffix}").into();
+                    ui.set_net_top_history(history.clone());
+                    render()
+                };
+                let kib = with_suffix("K");
+                let mib = with_suffix("M");
+                save(&kib, "axis-labels");
+                for row in 0..3 {
+                    let y = top + row * 68 / 3;
+                    assert!((y..y + 22).any(|y| (12..95).any(|x| {
+                        let ink = |p: slint::Rgb8Pixel| p.r < 100 && p.g < 100 && p.b < 100;
+                        ink(kib[y * 1200 + x]) != ink(mib[y * 1200 + x])
+                    })), "axis row {row} must visibly distinguish K from M");
+                }
+                ui.set_net_top_history(original);
+            }
             window.dispatch_event(WindowEvent::PointerMoved {
                 position: slint::LogicalPosition::new(90.0, top as f32 + 30.0),
             });

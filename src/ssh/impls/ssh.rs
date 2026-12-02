@@ -2059,7 +2059,7 @@ async fn run_session(
     // pid/user/pcpu/pmem/rss/args, each line clipped to 200 chars so a giant command
     // line can't bloat the stream. A host whose `ps` lacks `--sort`/`-o` simply
     // yields nothing (2>/dev/null), degrading to an empty process list.
-    const MON_CMD: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do awk '/^cpu /{print}' /proc/stat; awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree|Buffers|Cached):/{print}' /proc/meminfo; awk '{print \"UP_SECS=\" int($1)}' /proc/uptime; awk '{print \"LOAD_AVG=\" $1, $2, $3}' /proc/loadavg; cat /proc/net/dev; echo __DF__; df -kP 2>/dev/null; echo __MSTICK__; sleep 2; done\n";
+    const MON_CMD: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do awk '/^cpu /{print}' /proc/stat; awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree|Buffers|Cached):/{print}' /proc/meminfo; awk '{print \"UP_SECS=\" $1}' /proc/uptime; awk '{print \"LOAD_AVG=\" $1, $2, $3}' /proc/loadavg; cat /proc/net/dev; echo __DF__; df -kP 2>/dev/null; echo __MSTICK__; sleep 2; done\n";
     // Detailed system information is intentionally one-shot and last priority.
     // It includes commands such as lspci/hostname that may be slow on some hosts
     // and must never delay either the terminal or the lightweight sidebar sample.
@@ -2073,7 +2073,7 @@ async fn run_session(
     let mut prev_cpu: Option<(u64, u64)> = None; // (total jiffies, idle jiffies)
     let mut prev_net: std::collections::HashMap<String, (u64, u64)> =
         std::collections::HashMap::new(); // iface -> (rx_bytes, tx_bytes)
-    let mut prev_net_at = std::time::Instant::now();
+    let mut prev_net_at = None;
 
     // Process sampling has its own channel. The broader resource command above
     // includes probes such as `df` which can block indefinitely on a stale NFS
@@ -2299,7 +2299,7 @@ async fn run_session(
                             }
                             prev_cpu = None;
                             prev_net.clear();
-                            prev_net_at = std::time::Instant::now();
+                            prev_net_at = None;
                         }
                     }
                     Some(SessionCommand::AddTunnel { id, forward }) => {
@@ -2635,7 +2635,7 @@ async fn run_session(
                             let block = sys_buf[..idx].to_string();
                             let mut detail_cpu = None;
                             let mut detail_net = std::collections::HashMap::new();
-                            let mut detail_at = std::time::Instant::now();
+                            let mut detail_at = None;
                             if let Some(details) = parse_monitor_block(
                                 &block,
                                 &mut detail_cpu,
@@ -2739,6 +2739,28 @@ fn parse_process_block(block: &str) -> (String, Vec<ProcInfo>) {
     (current_user, procs)
 }
 
+#[derive(Clone, Copy)]
+struct MonitorSampleTime {
+    arrived: std::time::Instant,
+    uptime: Option<std::time::Duration>,
+}
+
+impl MonitorSampleTime {
+    fn elapsed_since(self, previous: Self) -> Option<std::time::Duration> {
+        // SSH may deliver several ticks in one read. Prefer the interval
+        // measured alongside the counters on the server.
+        match (self.uptime, previous.uptime) {
+            (Some(now), Some(then)) => now.checked_sub(then),
+            _ => Some(
+                self.arrived
+                    .duration_since(previous.arrived)
+                    .max(std::time::Duration::from_millis(1)),
+            ),
+        }
+        .filter(|interval| !interval.is_zero())
+    }
+}
+
 /// Parse one monitor sample (a block of `/proc/stat` cpu line + `/proc/meminfo`
 /// fields) into a [`SessionEvent::ResourceStats`].
 ///
@@ -2749,7 +2771,7 @@ fn parse_monitor_block(
     block: &str,
     prev: &mut Option<(u64, u64)>,
     prev_net: &mut std::collections::HashMap<String, (u64, u64)>,
-    prev_net_at: &mut std::time::Instant,
+    prev_net_at: &mut Option<MonitorSampleTime>,
 ) -> Option<SessionEvent> {
     let mut cpu_total = 0u64;
     let mut cpu_idle = 0u64;
@@ -2795,7 +2817,11 @@ fn parse_monitor_block(
 
     for line in block.lines() {
         if let Some(value) = line.strip_prefix("UP_SECS=") {
-            uptime = value.parse().ok();
+            uptime = value
+                .trim()
+                .parse::<f64>()
+                .ok()
+                .and_then(|seconds| std::time::Duration::try_from_secs_f64(seconds).ok());
             continue;
         }
         if let Some(value) = line.strip_prefix("LOAD_AVG=") {
@@ -2893,13 +2919,17 @@ fn parse_monitor_block(
     }
 
     // Convert raw byte counters into per-second rates using the previous sample.
-    let now = std::time::Instant::now();
-    let elapsed = now.duration_since(*prev_net_at).as_secs_f64().max(0.001);
+    let now = MonitorSampleTime {
+        arrived: std::time::Instant::now(),
+        uptime,
+    };
+    let elapsed = prev_net_at.and_then(|previous| now.elapsed_since(previous));
     let mut net: Vec<(String, u64, u64)> = Vec::new();
     let net_counters = net_now.clone();
     if !net_now.is_empty() {
         for (iface, rx, tx) in &net_now {
-            if let Some((prx, ptx)) = prev_net.get(iface) {
+            if let (Some((prx, ptx)), Some(interval)) = (prev_net.get(iface), elapsed) {
+                let elapsed = interval.as_secs_f64();
                 let rx_bps = (rx.saturating_sub(*prx) as f64 / elapsed) as u64;
                 let tx_bps = (tx.saturating_sub(*ptx) as f64 / elapsed) as u64;
                 net.push((iface.clone(), rx_bps, tx_bps));
@@ -2909,9 +2939,9 @@ fn parse_monitor_block(
         for (iface, rx, tx) in net_now {
             prev_net.insert(iface, (rx, tx));
         }
-        *prev_net_at = now;
+        *prev_net_at = Some(now);
         // Show busiest first so the default-selected NIC is the active one.
-        net.sort_by(|a, b| (b.1 + b.2).cmp(&(a.1 + a.2)));
+        net.sort_by_key(|(_, rx, tx)| std::cmp::Reverse(rx.saturating_add(*tx)));
     }
 
     let cpu_percent = if have_cpu {
@@ -2954,7 +2984,7 @@ fn parse_monitor_block(
     });
 
     Some(SessionEvent::ResourceStats {
-        uptime,
+        uptime: uptime.map(|duration| duration.as_secs()),
         load,
         cpu_percent,
         mem_used_kib: mem_total.saturating_sub(mem_avail),
@@ -3924,7 +3954,6 @@ mod osc_command_tests {
 mod monitor_hardening_tests {
     use super::{parse_df_line, parse_monitor_block, parse_process_block};
     use std::collections::HashMap;
-    use std::time::Instant;
 
     #[test]
     fn df_line_saturates_instead_of_overflowing() {
@@ -3942,9 +3971,28 @@ mod monitor_hardening_tests {
             format!("cpu {big} {big} {big} {big} {big}\nMemTotal: 1000 kB\nMemAvailable: 500 kB");
         let mut prev = None;
         let mut prev_net = HashMap::new();
-        let mut at = Instant::now();
+        let mut at = None;
         // Must not panic; with no baseline the first sample reports 0% CPU.
         assert!(parse_monitor_block(&block, &mut prev, &mut prev_net, &mut at).is_some());
+    }
+
+    #[test]
+    fn buffered_network_samples_use_server_time() {
+        let mut cpu = None;
+        let mut counters = HashMap::new();
+        let mut at = None;
+        let mut rates = |uptime, rx, tx| {
+            let block = format!(
+                "UP_SECS={uptime}\nMemTotal: 1024 kB\nens18: {rx} 0 0 0 0 0 0 0 {tx} 0 0 0 0 0 0 0\n"
+            );
+            match parse_monitor_block(&block, &mut cpu, &mut counters, &mut at) {
+                Some(super::SessionEvent::ResourceStats { net, .. }) => net,
+                _ => panic!("missing resource sample"),
+            }
+        };
+        assert!(rates("100.25", 100, 200).is_empty());
+        assert_eq!(rates("102.75", 2660, 5320), [("ens18".into(), 1024, 2048)]);
+        assert_eq!(rates("104.75", 4708, 9416), [("ens18".into(), 1024, 2048)]);
     }
 
     #[test]
@@ -3955,7 +4003,7 @@ mod monitor_hardening_tests {
         }
         let mut prev = None;
         let mut prev_net = HashMap::new();
-        let mut at = Instant::now();
+        let mut at = None;
         assert!(parse_monitor_block(&block, &mut prev, &mut prev_net, &mut at).is_some());
         // The remembered interface set is capped, not 500.
         assert!(prev_net.len() <= 64, "prev_net held {}", prev_net.len());
@@ -3966,7 +4014,7 @@ mod monitor_hardening_tests {
         let block = "MemTotal: 1000 kB\nMemAvailable: 500 kB\n__DF__\n__ME__\nalice\n__PS__\n10 alice 1.0 2.0 sleep 30";
         let mut prev = None;
         let mut prev_net = HashMap::new();
-        let mut at = Instant::now();
+        let mut at = None;
         let event = parse_monitor_block(block, &mut prev, &mut prev_net, &mut at).unwrap();
         match event {
             super::SessionEvent::ResourceStats {
@@ -3986,7 +4034,7 @@ mod monitor_hardening_tests {
         let block = "cpu 1 2 3 4\nMemTotal: 1000 kB\nMemAvailable: 500 kB\nUP_SECS=172805\nLOAD_AVG=0.25 1.12 3.40\n__DF__\n";
         let mut prev = None;
         let mut prev_net = HashMap::new();
-        let mut at = Instant::now();
+        let mut at = None;
         let event = parse_monitor_block(block, &mut prev, &mut prev_net, &mut at).unwrap();
         match event {
             super::SessionEvent::ResourceStats {
@@ -4005,7 +4053,7 @@ mod monitor_hardening_tests {
         let block = "cpu 1 2 3 4\nMemTotal: 1000 kB\nMemAvailable: 500 kB\n__DF__\n__SYS__\nOS=Debian GNU/Linux 12\nKERNEL=Linux\n";
         let mut prev = None;
         let mut prev_net = HashMap::new();
-        let mut at = Instant::now();
+        let mut at = None;
         let event = parse_monitor_block(block, &mut prev, &mut prev_net, &mut at).unwrap();
         match event {
             super::SessionEvent::ResourceStats { sys, .. } => {

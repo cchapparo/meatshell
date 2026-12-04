@@ -148,7 +148,7 @@ fn sidebar_resource_rows_stay_compact_when_local_or_remote_panel_grows() {
                             edge: "left".into(),
                             x: 0.0,
                             y: 0.0,
-                            w: 272.0,
+                            w: 228.0,
                             h: height as f32,
                         },
                     ])));
@@ -179,34 +179,34 @@ fn sidebar_resource_rows_stay_compact_when_local_or_remote_panel_grows() {
                     };
                     // The disk table spans the same content column as the charts.
                     if !dark {
-                        let disk_top = (200..height as usize)
-                            .find(|&y| rgb(12, y) == [220; 3] && rgb(255, y) == [220; 3])
-                            .expect("disk table with equal 12px side margins");
-                        for x in (0..12).chain(256..268) {
+                        let disk_top = (150..height as usize)
+                            .find(|&y| rgb(10, y) == [220; 3] && rgb(213, y) == [220; 3])
+                            .expect("disk table with equal 10px side margins");
+                        for x in (0..10).chain(214..224) {
                             assert_eq!(rgb(x, disk_top), [255; 3], "sidebar gutter at {x}");
                         }
                     }
-                    let y = (0..200).find(|&y| rgb(58, y) == border).expect("CPU frame");
-                    let positions = [y, y + 25, y + 50];
+                    let y = (0..180).find(|&y| rgb(47, y) == border).expect("CPU frame");
+                    let positions = [y, y + 20, y + 40];
                     for (row, ink, fraction) in [
                         (y, cpu, ui.get_cpu_percent()),
-                        (y + 25, memory, ui.get_mem_percent()),
-                        (y + 50, empty, ui.get_swap_percent()),
+                        (y + 20, memory, ui.get_mem_percent()),
+                        (y + 40, empty, ui.get_swap_percent()),
                     ] {
-                        let filled = (200.0 * f64::from(fraction)).floor() as usize;
+                        let filled = (167.0 * f64::from(fraction)).floor() as usize;
                         // Test across the track above the text baseline.
-                        let count = (56..254).filter(|&x| rgb(x, row + 1) == ink).count();
+                        let count = (47..212).filter(|&x| rgb(x, row + 1) == ink).count();
                         if filled == 0 {
-                            assert_eq!(count, 198, "zero swap should have an empty track");
+                            assert_eq!(count, 165, "zero swap should have an empty track");
                         } else {
                             assert_eq!(count, filled-1, "fill width should follow its fraction");
                         }
-                        assert_ne!(rgb(253, row), empty);
-                        assert_eq!(rgb(253, row + 17), empty);
-                        assert_eq!(rgb(253, row + 18), rgb(253, row), "19px square frame");
+                        assert_ne!(rgb(211, row), empty);
+                        assert_eq!(rgb(211, row + 14), empty);
+                        assert_eq!(rgb(211, row + 15), rgb(211, row), "16px square frame");
                     }
                     assert!(
-                        positions[0] < 205,
+                        positions[0] < 170,
                         "CPU bar is too far below its heading: {positions:?}"
                     );
                     if let Some(previous) = &previous_positions {
@@ -376,14 +376,14 @@ fn sidebar_process_summary_tracks_sort_session_disconnect_and_live_updates() {
                 button: slint::platform::PointerEventButton::Left,
             });
         };
-        click(50.0, 274.0);
+        click(36.0, 230.0);
         render();
         assert_eq!(ui.get_top_proc_sort(), "mem");
         assert_eq!(
             ui.get_top_procs().row_data(0).unwrap().command,
             "memory-hog"
         );
-        click(110.0, 274.0);
+        click(85.0, 230.0);
         render();
         assert_eq!(ui.get_top_proc_sort(), "cpu");
         assert_eq!(

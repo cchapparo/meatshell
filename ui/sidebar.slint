@@ -36,8 +36,8 @@ component StatRow inherits Rectangle {
     in property <string> detail;
     in property <color> fill-color;
     in property <color> fill-border;
-    private property <length> text-size: 14px * Theme.ui-scale;
-    height: 19px * Theme.ui-scale;
+    private property <length> text-size: Theme.fs-xs;
+    height: 16px * Theme.ui-scale;
     vertical-stretch: 0;
 
     // Share a label gutter across all rows, including wider translations.
@@ -46,7 +46,7 @@ component StatRow inherits Rectangle {
         text: @tr("Memory");
         font-size: root.text-size;
     }
-    private property <length> gutter: max(43px * Theme.ui-scale, label-measure.preferred-width + 3px);
+    private property <length> gutter: max(36px * Theme.ui-scale, label-measure.preferred-width + 3px);
     Text {
         x: 0px;
         width: root.gutter;
@@ -82,8 +82,8 @@ component StatRow inherits Rectangle {
         HorizontalLayout {
             height: parent.height;
             // Center the visible digits as well as their typographic line box.
-            padding-top: 2px * Theme.ui-scale;
-            padding-left: 6px; padding-right: 5px;
+            padding-top: 1px * Theme.ui-scale;
+            padding-left: 5px; padding-right: 4px;
             Text {
                 text: round(clamp(root.percent, 0, 1) * 100) + "%";
                 color: Theme.dark ? Theme.text-primary : #646464;
@@ -128,14 +128,14 @@ component NetGraph inherits VerticalLayout {
     // Stay at preferred height; without this the inherited VerticalLayout grabs
     // a stretch share of the sidebar and balloons the sparkline into blank space.
     vertical-stretch: 0;
-    spacing: 3px;
+    spacing: 2px;
 
     HorizontalLayout {
         spacing: 0px;
         Rectangle {
-            width: 15px;
+            width: 12px;
             Path {
-                width: 12px; height: 12px; x: 0px; y: (parent.height - self.height) / 2;
+                width: 10px; height: 10px; x: 0px; y: (parent.height - self.height) / 2;
                 viewbox-width: 12; viewbox-height: 12;
                 commands: "M0 6 L6 0 L12 6 L10 8 L7.5 5.5 L7.5 12 L4.5 12 L4.5 5.5 L2 8 Z";
                 fill: root.upload-ink;
@@ -144,14 +144,14 @@ component NetGraph inherits VerticalLayout {
         Text {
             text: root.inspect ? root.points[root.hover-index].up-short : root.up-text;
             color: root.upload-ink;
-            font-size: 14px * Theme.ui-scale;
+            font-size: Theme.fs-xs;
             vertical-alignment: center;
         }
-        Rectangle { width: 12px; }
+        Rectangle { width: 8px; }
         Rectangle {
-            width: 15px;
+            width: 12px;
             Path {
-                width: 12px; height: 12px; x: 0px; y: (parent.height - self.height) / 2;
+                width: 10px; height: 10px; x: 0px; y: (parent.height - self.height) / 2;
                 viewbox-width: 12; viewbox-height: 12;
                 commands: "M0 6 L6 12 L12 6 L10 4 L7.5 6.5 L7.5 0 L4.5 0 L4.5 6.5 L2 4 Z";
                 fill: root.download-ink;
@@ -160,24 +160,24 @@ component NetGraph inherits VerticalLayout {
         Text {
             text: root.inspect ? root.points[root.hover-index].down-short : root.down-text;
             color: root.download-ink;
-            font-size: 14px * Theme.ui-scale;
+            font-size: Theme.fs-xs;
             vertical-alignment: center;
         }
         Rectangle { horizontal-stretch: 1; } // spacer pushes selector to the right
 
-        if root.local-label : Text { text: @tr("Local"); color: Theme.text-secondary; font-size: 14px * Theme.ui-scale; }
+        if root.local-label : Text { text: @tr("Local"); color: Theme.text-secondary; font-size: Theme.fs-xs; }
         if root.show-selector : Rectangle {
-            width: 86px;
-            height: 18px;
+            width: 72px;
+            height: 16px;
             border-radius: 3px;
             background: sel-ta.has-hover ? Theme.bg-hover : transparent;
 
             HorizontalLayout {
-                padding-left: 5px; padding-right: 16px; spacing: 2px;
+                padding-left: 4px; padding-right: 14px; spacing: 2px;
                 Text {
                     text: root.selected;
                     color: Theme.text-primary;
-                    font-size: 14px * Theme.ui-scale;
+                    font-size: Theme.fs-xs;
                     vertical-alignment: center;
                     horizontal-stretch: 1;
                     overflow: elide;
@@ -185,7 +185,7 @@ component NetGraph inherits VerticalLayout {
             }
 
             Path {
-                x: parent.width - 18px; y: 6px; width: 12px; height: 7px;
+                x: parent.width - 13px; y: 5.5px; width: 9px; height: 5px;
                 viewbox-width: 12; viewbox-height: 7;
                 commands: "M0 0 L12 0 L6 7 Z";
                 fill: Theme.text-primary;
@@ -197,7 +197,7 @@ component NetGraph inherits VerticalLayout {
 
             popup := PopupWindow {
                 x: 0; y: parent.height + 2px;
-                width: 96px;
+                width: 84px;
                 Rectangle {
                     background: Theme.popup-bg;
                     border-radius: 4px;
@@ -209,7 +209,7 @@ component NetGraph inherits VerticalLayout {
                         padding: 4px;
                         spacing: 1px;
                         for iface in root.ifaces : Rectangle {
-                            height: 22px;
+                            height: 20px;
                             border-radius: 3px;
                             background: row-ta.has-hover ? Theme.bg-hover : transparent;
                             row-ta := TouchArea {
@@ -220,7 +220,7 @@ component NetGraph inherits VerticalLayout {
                                 x: 6px;
                                 text: iface;
                                 color: Theme.text-primary;
-                                font-size: 14px * Theme.ui-scale;
+                                font-size: Theme.fs-xs;
                                 vertical-alignment: center;
                                 height: parent.height;
                             }
@@ -232,7 +232,7 @@ component NetGraph inherits VerticalLayout {
     }
 
     Rectangle {
-        height: root.compact ? 48px : 69px;
+        height: root.compact ? 43px : 57px;
         background: Theme.dark ? Theme.bg-root : #fff;
         scale-labels := VerticalLayout {
             x: 2px;
@@ -241,7 +241,7 @@ component NetGraph inherits VerticalLayout {
             for label in [root.history.maximum, root.history.middle, root.history.lower] : Text {
                 text: label;
                 color: Theme.dark ? Theme.text-secondary : #161616;
-                font-size: 14px * Theme.ui-scale;
+                font-size: Theme.fs-xs;
                 vertical-alignment: top;
                 vertical-stretch: 1;
             }
@@ -249,7 +249,7 @@ component NetGraph inherits VerticalLayout {
         Rectangle { y: parent.height - 1px; height: 1px; background: Theme.dark ? Theme.border-strong : #b6ced6; }
         Rectangle { x: parent.width - 1px; width: 1px; background: Theme.dark ? Theme.border-strong : #d2e1e6; }
         plot := Rectangle {
-            x: max(47px, scale-labels.x + scale-labels.width + 3px);
+            x: max(38px, scale-labels.x + scale-labels.width + 3px);
             y: 0px; width: max(0px, parent.width - self.x - 1px); height: parent.height - 1px;
             for point[i] in root.points : Rectangle {
                 // Adjacent samples share a rounded edge.
@@ -298,8 +298,8 @@ component NetGraph inherits VerticalLayout {
             }
             if root.inspect : Rectangle {
                 x: clamp(graph-ta.mouse-x - self.width / 2, -31px, parent.width - self.width);
-                y: -42px;
-                width: min(230px, parent.width + 31px); height: 40px;
+                y: -36px;
+                width: min(196px, parent.width + 26px); height: 34px;
                 z: 100;
                 background: Theme.popup-bg;
                 border-radius: 3px;
@@ -308,13 +308,13 @@ component NetGraph inherits VerticalLayout {
                     padding: 4px; spacing: 1px;
                     Text {
                         text: root.points[root.hover-index].sampled-at + "   " + @tr("Total") + " " + root.points[root.hover-index].total-text;
-                        color: Theme.text-primary; font-size: 14px * Theme.ui-scale;
+                        color: Theme.text-primary; font-size: Theme.fs-xs;
                         overflow: elide;
                     }
                     HorizontalLayout {
                         spacing: 8px;
-                        Text { text: "↑ " + root.points[root.hover-index].up-text; color: root.upload-ink; font-size: 14px * Theme.ui-scale; }
-                        Text { text: "↓ " + root.points[root.hover-index].down-text; color: root.download-ink; font-size: 14px * Theme.ui-scale; }
+                        Text { text: "↑ " + root.points[root.hover-index].up-text; color: root.upload-ink; font-size: Theme.fs-xs; }
+                        Text { text: "↓ " + root.points[root.hover-index].down-text; color: root.download-ink; font-size: Theme.fs-xs; }
                     }
                 }
             }
@@ -356,33 +356,33 @@ component StatusBlock inherits Rectangle {
             else if (ev.kind == PointerEventKind.cancel) { root.dock-drag-end(); }
         }
     }
-    height: 60px;
+    height: 44px;
     property <brush> ink: Theme.dark ? Theme.text-primary : #101010;
     HorizontalLayout {
-        y: 0px; height: 27px; spacing: 8px;
-        Text { text: @tr("Connection status"); color: root.ink; font-size: 15px * Theme.ui-scale; vertical-alignment: center; }
+        y: 0px; height: 22px; spacing: 6px;
+        Text { text: @tr("Connection status"); color: root.ink; font-size: Theme.fs-md; vertical-alignment: center; }
         Rectangle {
-            width: 12px; height: 12px; y: (parent.height - self.height) / 2;
-            border-radius: 6px;
+            width: 9px; height: 9px; y: (parent.height - self.height) / 2;
+            border-radius: 4.5px;
             background: root.conn-state == 1 ? Theme.success : root.conn-state == 2 ? Theme.warning : #969696;
         }
         Rectangle { horizontal-stretch: 1; }
         Rectangle {
-            width: 20px;
+            width: 18px;
             cl := TouchArea { mouse-cursor: pointer; clicked => { root.collapse(); } }
             Text { text: root.collapse-icon; color: cl.has-hover ? root.ink : Theme.text-muted;
                 font-family: "Material Icons"; font-size: 14px; vertical-alignment: center; }
         }
     }
     HorizontalLayout {
-        y: 33px; height: 27px; spacing: 6px;
+        y: 23px; height: 21px; spacing: 6px;
         Text { text: root.remote && root.conn-host != "" && root.conn-state == 1 ? "IP  " + root.conn-host : root.connection-state;
-            color: root.ink; font-size: 14px * Theme.ui-scale; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+            color: root.ink; font-size: Theme.fs-sm; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
         if root.conn-host != "" : Text { text: root.copied ? @tr("Copied") : @tr("Copy"); color: Theme.text-muted;
-            font-size: 14px * Theme.ui-scale; vertical-alignment: center; }
+            font-size: Theme.fs-xs; vertical-alignment: center; }
     }
     if root.conn-host != "" : TouchArea {
-        y: 33px; height: 27px; mouse-cursor: pointer;
+        y: 23px; height: 21px; mouse-cursor: pointer;
         clicked => {
             root.copy-host(root.conn-host);
             if root.copied { copied-timer.restart(); } else { root.copied = true; }
@@ -405,14 +405,14 @@ component ProcCell inherits Rectangle {
     in property <brush> tint;
 
     Rectangle {
-        y: 3px; x: parent.width - self.width;
-        height: parent.height - 6px; width: parent.width * clamp(root.frac, 0, 1);
+        y: 2px; x: parent.width - self.width;
+        height: parent.height - 4px; width: parent.width * clamp(root.frac, 0, 1);
         background: root.tint;
     }
     Text {
         x: 2px; width: parent.width - 6px;
         text: root.text; color: Theme.dark ? Theme.text-primary : #323232;
-        font-size: 14px * Theme.ui-scale;
+        font-size: Theme.fs-xs;
         horizontal-alignment: right; vertical-alignment: center; overflow: elide;
     }
 }
@@ -422,19 +422,19 @@ component TopProcBlock inherits Rectangle {
     in property <string> sort-key;
     callback sort(string);
     callback show-processes();
-    height: 28px + root.rows.length * 25px;
+    height: 23px + root.rows.length * 20px;
     vertical-stretch: 0;
     background: Theme.dark ? Theme.border-strong : #c2c2c2;
     VerticalLayout {
         padding-left: 1px; padding-right: 1px; padding-top: 2px; padding-bottom: 1px;
         HorizontalLayout {
-            height: 25px;
+            height: 20px;
             for label[i] in [@tr("Memory"), "CPU", @tr("Command")] : Rectangle {
-                min-width: i == 0 ? 60px : i == 1 ? 54px : 0px;
+                min-width: i == 0 ? 52px : i == 1 ? 44px : 0px;
                 horizontal-stretch: i == 2 ? 1 : 0;
                 background: (i == 0 && root.sort-key == "mem") || (i == 1 && root.sort-key == "cpu")
                     ? (Theme.dark ? #974f40 : #c86450) : (Theme.dark ? #3e6996 : #5a96d2);
-                Text { x: 4px; width: parent.width - 6px; text: label; color: white; font-size: 14px * Theme.ui-scale;
+                Text { x: 4px; width: parent.width - 6px; text: label; color: white; font-size: Theme.fs-xs;
                     vertical-alignment: center; overflow: elide; }
                 TouchArea { mouse-cursor: pointer;
                     clicked => { if i == 2 { root.show-processes(); } else { root.sort(i == 0 ? "mem" : "cpu"); } }
@@ -442,14 +442,14 @@ component TopProcBlock inherits Rectangle {
             }
         }
         for p[i] in root.rows : Rectangle {
-            height: 25px;
+            height: 20px;
             background: Theme.dark ? (mod(i, 2) == 0 ? Theme.bg-root : Theme.bg-panel)
                                    : (mod(i, 2) == 0 ? #f5fdff : #e6f5fa);
             HorizontalLayout {
-                ProcCell { width: 60px; text: p.mem; frac: p.mem-frac; tint: Theme.dark ? #795940 : #fad3b0; }
-                ProcCell { width: 54px; text: p.cpu; frac: p.cpu-frac; tint: Theme.dark ? #427253 : #a9ddaf; }
+                ProcCell { width: 52px; text: p.mem; frac: p.mem-frac; tint: Theme.dark ? #795940 : #fad3b0; }
+                ProcCell { width: 44px; text: p.cpu; frac: p.cpu-frac; tint: Theme.dark ? #427253 : #a9ddaf; }
                 Text { text: p.command; color: Theme.dark ? Theme.text-primary : #323232;
-                    font-size: 14px * Theme.ui-scale; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    font-size: Theme.fs-xs; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
             }
             TouchArea { mouse-cursor: pointer; clicked => { root.show-processes(); } }
         }
@@ -471,31 +471,31 @@ component StatsBlock inherits VerticalLayout {
     // Let the disk list take the spare height, even when no process rows exist.
     vertical-stretch: 0;
     alignment: start;
-    spacing: 6px;
+    spacing: 4px;
     in property <string> uptime-text;
     in property <string> load-text;
     in property <bool> compact;
     HorizontalLayout {
-        height: 25px; spacing: 2px;
+        height: 22px; spacing: 2px;
         Rectangle {
             horizontal-stretch: 1; border-width: 1px;
             border-color: Theme.dark ? Theme.border-strong : #c8c8c8;
             background: sys.has-hover ? Theme.bg-hover : Theme.dark ? Theme.bg-root : #f0faff;
             Text { text: root.system-info-available ? @tr("System information") : root.resource-title;
-                color: Theme.text-primary; font-size: 14px * Theme.ui-scale; vertical-alignment: center; horizontal-alignment: center; }
+                color: Theme.text-primary; font-size: Theme.fs-sm; vertical-alignment: center; horizontal-alignment: center; }
             sys := TouchArea { enabled: root.system-info-available; mouse-cursor: pointer; clicked => { root.show-system-info(); } }
         }
         Rectangle {
-            width: 28px;
+            width: 24px;
             Text { text: "\u{E896}"; visible: root.proc-available; font-family: "Material Icons"; font-size: 14px;
                 color: Theme.text-muted; horizontal-alignment: center; vertical-alignment: center; }
             TouchArea { enabled: root.proc-available; mouse-cursor: pointer; clicked => { root.show-processes(); } }
         }
     }
-    if !root.compact : Text { height: 20px; text: @tr("Uptime") + " " + root.uptime-text;
-        color: Theme.text-primary; font-size: 14px * Theme.ui-scale; vertical-alignment: center; overflow: elide; }
-    if !root.compact : Text { height: 18px; text: @tr("Load") + " " + root.load-text;
-        color: Theme.text-primary; font-size: 14px * Theme.ui-scale; vertical-alignment: center; overflow: elide; }
+    if !root.compact : Text { height: 16px; text: @tr("Uptime") + " " + root.uptime-text;
+        color: Theme.text-primary; font-size: Theme.fs-sm; vertical-alignment: center; overflow: elide; }
+    if !root.compact : Text { height: 16px; text: @tr("Load") + " " + root.load-text;
+        color: Theme.text-primary; font-size: Theme.fs-sm; vertical-alignment: center; overflow: elide; }
     StatRow { label: "CPU"; percent: root.cpu-percent; detail: ""; fill-color: Theme.dark ? #356544 : #addcad; fill-border: Theme.dark ? #437451 : #94c394; }
     StatRow { label: @tr("Memory"); percent: root.mem-percent; detail: root.mem-detail; fill-color: Theme.dark ? #765035 : #fdd2ae; fill-border: Theme.dark ? #875e40 : #e9be9a; }
     StatRow { label: @tr("Swap"); percent: root.swap-percent; detail: root.swap-detail; fill-color: Theme.dark ? #405d76 : #c0d8eb; fill-border: Theme.dark ? #526e85 : #a9bfd1; }
@@ -516,8 +516,8 @@ component NetBlock inherits VerticalLayout {
     callback select-net-iface(string);
     vertical-stretch: 0;
     alignment: start;
-    padding-top: root.compact ? 0px : 5px;
-    spacing: root.compact ? 6px : 10px;
+    padding-top: root.compact ? 0px : 3px;
+    spacing: root.compact ? 5px : 7px;
     NetGraph {
         compact: root.compact;
         up-text: root.net-top-up; down-text: root.net-top-down; history: root.net-top-history;
@@ -535,17 +535,17 @@ component DiskBlock inherits Rectangle {
     private property <int>    tip-idx: -1;
     private property <string> tip-path: "";
     private property <length> tip-y: tip-idx >= 0
-        ? clamp(flick.y + tip-idx * 25px + flick.content-y + 24px, 2px, root.height - 28px) : 0px;
+        ? clamp(flick.y + tip-idx * 21px + flick.content-y + 20px, 2px, root.height - 28px) : 0px;
     background: Theme.dark ? Theme.bg-panel : white;
     border-width: 1px; border-color: Theme.dark ? Theme.border-strong : #dcdcdc;
     VerticalLayout {
         padding: 1px;
         HorizontalLayout {
-            height: 31px;
-            Text { text: @tr("Path"); color: Theme.text-primary; font-size: 14px * Theme.ui-scale;
+            height: 24px;
+            Text { text: @tr("Path"); color: Theme.text-primary; font-size: Theme.fs-xs;
                 horizontal-alignment: center; vertical-alignment: center; horizontal-stretch: 1; }
             Rectangle { width: 1px; background: Theme.dark ? Theme.border-strong : #ececec; }
-            Text { width: 102px * Theme.ui-scale; text: @tr("Free/Total"); color: Theme.text-primary; font-size: 14px * Theme.ui-scale;
+            Text { width: 84px * Theme.ui-scale; text: @tr("Free/Total"); color: Theme.text-primary; font-size: Theme.fs-xs;
                 horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
         }
         Rectangle { height: 1px; background: Theme.dark ? Theme.border-strong : #ececec; }
@@ -555,20 +555,20 @@ component DiskBlock inherits Rectangle {
             disk-col := VerticalLayout {
                 alignment: start;
                 for d[i] in root.disks : Rectangle {
-                    height: 25px; clip: true;
+                    height: 21px; clip: true;
                     background: mod(i, 2) == 0 ? transparent : Theme.dark ? Theme.bg-root : #f9f9f9;
                     HorizontalLayout {
                         padding-left: 4px; padding-right: 3px; spacing: 3px;
-                        Text { text: d.path; color: Theme.text-primary; font-size: 14px * Theme.ui-scale;
+                        Text { text: d.path; color: Theme.text-primary; font-size: Theme.fs-xs;
                             vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                         Rectangle {
-                            width: 102px * Theme.ui-scale;
+                            width: 84px * Theme.ui-scale;
                             Rectangle {
-                                x: parent.width - self.width; y: 3px; height: parent.height - 6px;
+                                x: parent.width - self.width; y: 2px; height: parent.height - 4px;
                                 width: parent.width * clamp(d.percent, 0, 1);
                                 background: d.percent > 0.9 ? Theme.warning.with-alpha(0.55) : Theme.dark ? #365f57 : #cbe4de;
                             }
-                            Text { text: d.detail; color: Theme.text-primary; font-size: 14px * Theme.ui-scale;
+                            Text { text: d.detail; color: Theme.text-primary; font-size: Theme.fs-xs;
                                 vertical-alignment: center; horizontal-alignment: right; overflow: elide; }
                         }
                     }
@@ -644,7 +644,7 @@ export component Sidebar inherits Rectangle {
       : root.dock-edge == "bottom" ? "\u{E5CF}"   // expand_more
       : "\u{E5CB}";                               // chevron_left (left, default)
 
-    width: 272px;
+    width: 228px;
     background: Theme.dark ? Theme.bg-panel : white;
     border-width: 0;
 
@@ -677,8 +677,8 @@ export component Sidebar inherits Rectangle {
         content-height: max(self.height, column.min-height);
         column := VerticalLayout {
             width: parent.width; height: parent.content-height;
-            padding-left: 12px; padding-right: self.padding-left; padding-top: 3px; padding-bottom: 0px;
-            spacing: 6px;
+            padding-left: 10px; padding-right: self.padding-left; padding-top: 4px; padding-bottom: 4px;
+            spacing: 5px;
             StatusBlock {
                 conn-state: root.conn-state;
                 connection-state: root.connection-state;
@@ -713,7 +713,7 @@ export component Sidebar inherits Rectangle {
                 net-bot-up: root.net-bot-up; net-bot-down: root.net-bot-down; net-bot-history: root.net-bot-history;
                 select-net-iface(i) => { root.select-net-iface(i); }
             }
-            Rectangle { height: 6px; }
+            Rectangle { height: 2px; }
             DiskBlock { min-height: 85px; vertical-stretch: 1; disks: root.disks; }
         }
     }
@@ -740,7 +740,7 @@ export component Sidebar inherits Rectangle {
             VerticalLayout {
                 alignment: start;
                 spacing: 8px;
-                min-width: 200px;
+                min-width: 180px;
                 StatusBlock {
                     conn-state: root.conn-state;
                     connection-state: root.connection-state;
@@ -764,7 +764,7 @@ export component Sidebar inherits Rectangle {
             }
             Rectangle { width: 1px; background: Theme.border-subtle; }
             if root.top-procs.length > 0 : TopProcBlock {
-                min-width: 210px;
+                min-width: 185px;
                 rows: root.top-procs;
                 sort-key: root.top-proc-sort;
                 show-processes => { root.show-processes(); }
@@ -773,7 +773,7 @@ export component Sidebar inherits Rectangle {
             if root.top-procs.length > 0 : Rectangle { width: 1px; background: Theme.border-subtle; }
             NetBlock {
                 compact: root.lay-horizontal;
-                min-width: 220px;
+                min-width: 195px;
                 net-top-up: root.net-top-up; net-top-down: root.net-top-down; net-top-history: root.net-top-history;
                 net-show-selector: root.net-show-selector; net-ifaces: root.net-ifaces; net-selected: root.net-selected;
                 net-bot-up: root.net-bot-up; net-bot-down: root.net-bot-down; net-bot-history: root.net-bot-history;

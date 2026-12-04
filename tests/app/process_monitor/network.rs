@@ -148,7 +148,7 @@ fn network_graph_renders_both_directions_at_reference_size_and_inspects_real_sam
                 edge: "left".into(),
                 x: 0.0,
                 y: 0.0,
-                w: 272.0,
+                w: 228.0,
                 h: 862.0,
             },
         ])));
@@ -241,24 +241,24 @@ fn network_graph_renders_both_directions_at_reference_size_and_inspects_real_sam
                     .collect()
             };
             let brown = if dark { [183,155,112] } else { [189,176,137] };
-            // 244px graph, 47px scale gutter, 196px data area, 1px right rule.
+            // 204px graph, 38px scale gutter, 165px data area, 1px right rule.
             // Sample away from the 5px grid to measure the two graphs independently of its ink.
-            for (group, (common, up, down)) in [(17,0,34), (17,34,0), (34,0,0), (0,0,68), (0,0,0), (0,51,0)].into_iter().enumerate() {
-                let x = [60, 95, 130, 160, 195, 230][group];
+            for (group, (common, up, down)) in [(14,0,28), (14,28,0), (28,0,0), (0,0,56), (0,0,0), (0,42,0)].into_iter().enumerate() {
+                let x = [60, 90, 115, 145, 170, 200][group];
                 assert_eq!((rows(x, brown).len(), rows(x, orange).len(), rows(x, green).len()),
                     (2 * common, 2 * up, 2 * down), "wrong bar heights for group {group}");
             }
-            let top = rows(160, green)[0];
+            let top = rows(145, green)[0];
             if !dark {
                 for (dx, dy, expected) in [
                     (0, 2, [193, 193, 193]),
                     (1, 2, [255, 255, 255]),
-                    (0, 24, [193, 193, 193]),
-                    (0, 47, [193, 193, 193]),
-                    (1, 68, [182, 206, 214]),
-                    (56, 10, [210, 225, 230]),
+                    (0, 20, [193, 193, 193]),
+                    (0, 39, [193, 193, 193]),
+                    (1, 56, [182, 206, 214]),
+                    (50, 10, [210, 225, 230]),
                 ] {
-                    let p = pixels[(top + dy) * 1200 + 199 + dx];
+                    let p = pixels[(top + dy) * 1200 + 163 + dx];
                     assert_eq!(
                         [p.r, p.g, p.b],
                         expected,
@@ -281,8 +281,8 @@ fn network_graph_renders_both_directions_at_reference_size_and_inspects_real_sam
                 let mib = with_suffix("M");
                 save(&kib, "axis-labels");
                 for row in 0..3 {
-                    let y = top + row * 68 / 3;
-                    assert!((y..y + 22).any(|y| (12..95).any(|x| {
+                    let y = top + row * 56 / 3;
+                    assert!((y..y + 18).any(|y| (10..80).any(|x| {
                         let ink = |p: slint::Rgb8Pixel| p.r < 100 && p.g < 100 && p.b < 100;
                         ink(kib[y * 1200 + x]) != ink(mib[y * 1200 + x])
                     })), "axis row {row} must visibly distinguish K from M");
@@ -290,7 +290,7 @@ fn network_graph_renders_both_directions_at_reference_size_and_inspects_real_sam
                 ui.set_net_top_history(original);
             }
             window.dispatch_event(WindowEvent::PointerMoved {
-                position: slint::LogicalPosition::new(90.0, top as f32 + 30.0),
+                position: slint::LogicalPosition::new(80.0, top as f32 + 25.0),
             });
             let inspected = render();
             save(&inspected, if dark { "hover-dark" } else { "hover-light" });
@@ -312,11 +312,11 @@ fn network_graph_renders_both_directions_at_reference_size_and_inspects_real_sam
         });
         let green_height = (0..1800)
             .filter(|y| {
-                let p = retina[y * 2400 + 320];
+                let p = retina[y * 2400 + 290];
                 [p.r, p.g, p.b] == [146, 173, 118]
             })
             .count();
-        assert_eq!(green_height, 2 * 68 * 2);
+        assert_eq!(green_height, 2 * 56 * 2);
         window.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: 1.0 });
         window.set_size(slint::PhysicalSize::new(1200, 900));
         ui.set_active_tab_id("welcome".into());

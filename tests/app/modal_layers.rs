@@ -839,7 +839,7 @@ fn copied_ip_feedback_expires_after_the_latest_click() {
                 edge: "left".into(),
                 x: 0.,
                 y: 0.,
-                w: 272.,
+                w: 228.,
                 h: 850.,
             },
         ])));
@@ -849,7 +849,7 @@ fn copied_ip_feedback_expires_after_the_latest_click() {
             assert_eq!(host, "192.0.2.18");
             received.set(received.get() + 1);
         });
-        let position = slint::LogicalPosition::new(237., 50.);
+        let position = slint::LogicalPosition::new(195., 37.);
         let click = || {
             window.dispatch_event(WindowEvent::PointerPressed {
                 position,
@@ -869,9 +869,9 @@ fn copied_ip_feedback_expires_after_the_latest_click() {
             });
             pixels
                 .chunks_exact(1000)
-                .take(69)
-                .skip(30)
-                .flat_map(|row| row[170..258].iter().copied())
+                .take(50)
+                .skip(24)
+                .flat_map(|row| row[140..214].iter().copied())
                 .collect::<Vec<_>>()
         };
         let original = label();

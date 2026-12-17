@@ -425,6 +425,7 @@ jobs:
         uses: flatpak/flatpak-github-actions/flatpak-builder@v6
         with:
           bundle: meatshell-${{ env.PACKAGE_VERSION }}-linux-x86_64.flatpak
+          upload-artifact: false
           manifest-path: packaging/flatpak/io.github.yituorou.meatshell.yml
           cache-key: flatpak-builder-${{ github.sha }}
 

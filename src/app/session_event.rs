@@ -77,12 +77,17 @@ pub(super) fn apply_session_event_to_window(
             request_tab_render_from_ui(win.as_weak(), tab_id, bufs, gates);
         }
         SessionEvent::Connected => {
-            if let Some(st) = statuses.lock().unwrap().get_mut(tab_id) {
+            let session_id = {
+                let mut statuses = statuses.lock().unwrap();
+                let Some(st) = statuses.get_mut(tab_id) else {
+                    return;
+                };
                 if st.state == TabStatus::DISCONNECTING {
                     return;
                 }
                 st.state = 1;
-            }
+                st.session_id.clone()
+            };
             update_tab_row(win, tab_id, |tab| {
                 tab.connected = true;
                 if tab.ssh_state != SshTabState::None {
@@ -91,6 +96,9 @@ pub(super) fn apply_session_event_to_window(
             });
             let status = connection_status(crate::i18n::t("已连接", "Connected"));
             update_terminal(&|t| t.status = status.clone().into());
+            if !session_id.is_empty() {
+                win.invoke_record_recent_session(session_id.into());
+            }
             if win.get_active_tab_id().as_str() == tab_id
                 && (sidebar_updates_visible(win) || win.get_system_info_window_open())
             {

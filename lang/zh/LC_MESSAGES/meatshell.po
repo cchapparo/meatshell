@@ -612,6 +612,18 @@ msgstr "按名称或主机搜索..."
 msgid "Search by name, host, or IP..."
 msgstr "按名称、主机名或 IP 搜索..."
 
+msgid "Clear recent connections"
+msgstr "清空记录"
+
+msgid "Recent sessions"
+msgstr "最近会话"
+
+msgid "Session group"
+msgstr "分组"
+
+msgid "No recent connections"
+msgstr "暂无最近连接"
+
 msgid "No matching sessions"
 msgstr "没有匹配的会话"
 

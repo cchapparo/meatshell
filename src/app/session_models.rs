@@ -379,6 +379,18 @@ pub(super) fn sync_sessions_to_model(store: &ConfigStore, model: &VecModel<Sessi
     sync_sessions_to_model_with_filter(store, model, "");
 }
 
+pub(super) fn recent_session_rows(store: &ConfigStore) -> Vec<SessionInfo> {
+    let mut rows: Vec<_> = build_session_rows(store.sessions(), &[], None, &[], "")
+        .into_iter()
+        .filter_map(|row| {
+            let time = chrono::DateTime::parse_from_rfc3339(row.last_used.as_str()).ok()?;
+            Some((time, row))
+        })
+        .collect();
+    rows.sort_by(|(left, _), (right, _)| right.cmp(left));
+    rows.into_iter().map(|(_, row)| row).collect()
+}
+
 /// Generated rows at the top of Quick connect: the "system" shells, then the
 /// "agents" group of detected and custom agent CLIs (#427).
 fn quick_connect_builtin_sessions(store: &ConfigStore) -> Vec<Session> {
@@ -551,7 +563,7 @@ pub(super) fn session_from_draft(
         private_key_inline,
         library_key: String::new(),
         proxy: draft.proxy.to_string(),
-        last_used: None,
+        last_used: existing.and_then(|session| session.last_used.clone()),
         group: draft.group.to_string(),
         kind,
         local_distribution: String::new(),

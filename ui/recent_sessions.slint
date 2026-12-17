@@ -1,0 +1,182 @@
+import { Theme } from "theme.slint";
+import { SessionIcon } from "widgets.slint";
+import { SessionInfo } from "welcome.slint";
+import { Button, LineEdit, ScrollView } from "std-widgets.slint";
+
+component RecentCell inherits Text {
+    font-size: Theme.fs-md;
+    color: Theme.text-primary;
+    overflow: elide;
+    vertical-alignment: center;
+}
+
+component RecentColumns inherits HorizontalLayout {
+    in property <string> name;
+    in property <string> group;
+    in property <string> host;
+    in property <string> user;
+    in property <bool> show-icon;
+    padding-left: 12px;
+    padding-right: 12px;
+    spacing: 10px;
+
+    HorizontalLayout {
+        horizontal-stretch: 4; min-width: 24px; preferred-width: 24px;
+        spacing: 8px;
+        if root.show-icon : SessionIcon { y: (parent.height - self.height) / 2; }
+        RecentCell { text: root.name; horizontal-stretch: 1; min-width: 0px; }
+    }
+    RecentCell { text: root.group; horizontal-stretch: 2; min-width: 24px; preferred-width: 24px; }
+    RecentCell { text: root.host; horizontal-stretch: 4; min-width: 24px; preferred-width: 24px; }
+    RecentCell { text: root.user; horizontal-stretch: 2; min-width: 24px; preferred-width: 24px; }
+}
+
+export component RecentSessions inherits Rectangle {
+    in property <[SessionInfo]> rows;
+    in property <bool> has-history;
+    in property <string> error;
+    in-out property <string> query;
+    in-out property <int> selected: -1;
+    callback search-changed();
+    callback clear-history();
+    callback all-sessions();
+    callback connect(string);
+
+    property <length> row-height: 32px * Theme.ui-scale;
+    property <bool> can-connect: root.selected >= 0 && root.selected < root.rows.length;
+
+    function connect-selected() {
+        if root.can-connect { root.connect(root.rows[root.selected].id); }
+    }
+
+    function reveal-selection() {
+        if !root.can-connect { sessions.content-y = 0px; return; }
+        let top = root.selected * root.row-height;
+        sessions.content-y = clamp(sessions.content-y,
+            -top, min(0px, sessions.visible-height - top - root.row-height));
+    }
+
+    background: Theme.popup-bg;
+    border-color: Theme.border-subtle;
+    border-width: 1px;
+    border-radius: Theme.radius-lg;
+
+    FocusScope {
+        forward-focus: search;
+        capture-key-pressed(event) => {
+            if (event.text == Key.UpArrow || event.text == Key.DownArrow) && root.rows.length > 0 {
+                root.selected = clamp(root.selected + (event.text == Key.UpArrow ? -1 : 1), 0, root.rows.length - 1);
+                root.reveal-selection();
+                accept
+            } else { reject }
+        }
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 12px;
+
+            HorizontalLayout {
+                spacing: 10px;
+                height: 34px * Theme.ui-scale;
+                Text {
+                    text: @tr("Quick connect");
+                    color: Theme.text-primary;
+                    font-size: Theme.fs-xl;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Button {
+                    text: @tr("Clear recent connections");
+                    enabled: root.has-history;
+                    clicked => { root.clear-history(); }
+                }
+            }
+
+            search := LineEdit {
+                placeholder-text: @tr("Search by name, host, or IP...");
+                text <=> root.query;
+                edited => {
+                    root.search-changed();
+                    sessions.content-y = 0px;
+                    root.reveal-selection();
+                }
+                accepted => { root.connect-selected(); }
+            }
+
+            Rectangle {
+                vertical-stretch: 1;
+                background: Theme.bg-panel;
+                border-radius: Theme.radius-sm;
+                border-width: 1px;
+                border-color: Theme.border-subtle;
+                clip: true;
+
+                VerticalLayout {
+                    padding: 1px;
+                    Rectangle {
+                        height: root.row-height;
+                        background: Theme.bg-panel-alt;
+                        RecentColumns {
+                            x: 0px;
+                            width: sessions.visible-width;
+                            name: @tr("Recent sessions");
+                            group: @tr("Session group");
+                            host: @tr("Host");
+                            user: @tr("User");
+                        }
+                    }
+
+                    sessions := ScrollView {
+                        vertical-stretch: 1;
+                        horizontal-scrollbar-policy: always-off;
+                        content-width: self.visible-width;
+                        content-height: max(self.visible-height, root.rows.length * root.row-height);
+
+                        if root.rows.length == 0 : Text {
+                            width: sessions.visible-width;
+                            height: sessions.visible-height;
+                            text: root.has-history ? @tr("No matching sessions") : @tr("No recent connections");
+                            color: Theme.text-muted;
+                            font-size: Theme.fs-md;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+
+                        for row[i] in root.rows : Rectangle {
+                            width: sessions.visible-width;
+                            y: i * root.row-height;
+                            height: root.row-height;
+                            background: root.selected == i ? Theme.menu-hover
+                                : hit.has-hover ? Theme.bg-hover : transparent;
+
+                            RecentColumns {
+                                show-icon: true;
+                                name: row.name;
+                                group: row.group;
+                                host: row.serial-detail != "" ? row.serial-detail : row.host;
+                                user: row.user;
+                            }
+                            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.border-subtle; }
+                            if root.selected == i : Rectangle { x: 0px; width: 3px; background: Theme.accent; }
+                            hit := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.selected = i; search.focus(); }
+                                double-clicked => { root.connect(row.id); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 8px;
+                height: 34px * Theme.ui-scale;
+                RecentCell { text: root.error; color: Theme.danger; horizontal-stretch: 1; min-width: 0px; }
+                Button { text: @tr("All sessions"); clicked => { root.all-sessions(); } }
+                Button { text: @tr("Connect"); primary: true; enabled: root.can-connect; clicked => { root.connect-selected(); } }
+            }
+        }
+    }
+}

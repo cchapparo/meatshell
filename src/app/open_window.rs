@@ -200,6 +200,7 @@ pub(super) fn open_window(
     window.set_tabs(ModelRc::from(tabs_model.clone()));
     window.set_active_tab_id("".into());
     super::quick_connect::wire(&window, &picker, store.clone(), sessions_model.clone());
+    super::quick_connect::wire_recent(&window, store.clone(), registry.clone());
 
     let terminals_model: Rc<VecModel<TerminalState>> = Rc::new(VecModel::default());
     window.set_terminals(ModelRc::from(terminals_model.clone()));

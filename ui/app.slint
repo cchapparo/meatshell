@@ -36,6 +36,7 @@ import { InterfacePanel, OutputRuleItem, WslProfileInfo, CustomAgentInfo, Update
 // Re-export so `slint::include_modules!` generates the detached Rust window types.
 import { WindowTitleBar, WindowResizeEdges } from "window_chrome.slint";
 import { QuickConnectWindow } from "quick_connect_window.slint";
+import { RecentSessions } from "recent_sessions.slint";
 export { ProcWindow, SystemInfoWindow, EditorWindow, QuickConnectWindow }
 import { ComboBox, SpinBox, LineEdit, Button, ScrollView, CheckBox, Palette } from "std-widgets.slint";
 import { CommandPopup, CommandPopupRow } from "command_popup.slint";
@@ -887,6 +888,14 @@ export component AppWindow inherits Window {
     callback open-quick-connect();
     callback refresh-quick-connect();
     callback quick-connect-editor-finished(bool /* cancelled */);
+    in property <[SessionInfo]> recent-sessions;
+    in property <bool> has-recent-sessions;
+    in property <string> recent-session-error;
+    in-out property <string> recent-session-query;
+    in-out property <int> recent-session-selected: -1;
+    callback refresh-recent-sessions();
+    callback record-recent-session(string);
+    callback clear-recent-sessions();
     in-out property <bool> update-check-enabled: true;   // startup new-version check (#184)
     callback set-update-check-enabled(bool);       // apply + persist
     in-out property <bool> mcp-enabled: true;
@@ -2187,13 +2196,22 @@ export component AppWindow inherits Window {
                     vertical-stretch: 1;
                     background: Theme.bg-root;
 
-                    if pane.tabs.length == 0 : Rectangle {
-                        Button {
-                            width: self.preferred-width; height: self.preferred-height;
-                            x: (parent.width - self.width) / 2;
-                            y: (parent.height - self.height) / 2;
-                            text: @tr("Quick connect");
-                            clicked => { root.pane-new-tab(pane.id); }
+                    if pane.tabs.length == 0 : RecentSessions {
+                        width: min(760px * Theme.ui-scale, max(0px, parent.width - 32px));
+                        height: min(530px * Theme.ui-scale, max(0px, parent.height - 32px));
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        rows: root.recent-sessions;
+                        has-history: root.has-recent-sessions;
+                        error: root.recent-session-error;
+                        query <=> root.recent-session-query;
+                        selected <=> root.recent-session-selected;
+                        search-changed => { root.refresh-recent-sessions(); }
+                        clear-history => { root.clear-recent-sessions(); }
+                        all-sessions => { root.pane-new-tab(pane.id); }
+                        connect(id) => {
+                            root.pane-focus(pane.id);
+                            root.connect-session(id);
                         }
                     }
 

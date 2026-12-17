@@ -762,6 +762,42 @@ impl ConfigStore {
         self.cache.sessions.iter().find(|s| s.id == id)
     }
 
+    #[cfg_attr(feature = "headless", allow(dead_code))]
+    pub(crate) fn record_session_use(&mut self, id: &str) -> Result<bool> {
+        let Some(index) = self.cache.sessions.iter().position(|session| session.id == id) else {
+            return Ok(false);
+        };
+        let previous = self.cache.sessions[index]
+            .last_used
+            .replace(chrono::Utc::now().to_rfc3339());
+        if let Err(error) = self.save() {
+            self.cache.sessions[index].last_used = previous;
+            return Err(error);
+        }
+        Ok(true)
+    }
+
+    #[cfg_attr(feature = "headless", allow(dead_code))]
+    pub(crate) fn clear_recent_sessions(&mut self) -> Result<bool> {
+        let previous: Vec<_> = self
+            .cache
+            .sessions
+            .iter_mut()
+            .enumerate()
+            .filter_map(|(index, session)| session.last_used.take().map(|time| (index, time)))
+            .collect();
+        if previous.is_empty() {
+            return Ok(false);
+        }
+        if let Err(error) = self.save() {
+            for (index, time) in previous {
+                self.cache.sessions[index].last_used = Some(time);
+            }
+            return Err(error);
+        }
+        Ok(true)
+    }
+
     /// Persist a display-name change in place without replacing the session.
     pub(crate) fn rename_session(&mut self, id: &str, name: &str) -> Result<bool> {
         let name = name.trim();

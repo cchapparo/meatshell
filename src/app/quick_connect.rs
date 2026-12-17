@@ -5,10 +5,7 @@ use crate::config::QuickConnectPreferences;
 use crate::ssh::ssh_cli::parse_endpoint;
 use std::net::IpAddr;
 
-fn refresh(picker: &QuickConnectWindow, sessions: &VecModel<SessionInfo>, preferred: &str) {
-    picker.invoke_dismiss_menu();
-    let group = picker.get_group();
-    let input = picker.get_query();
+fn matching_sessions(input: &str) -> impl Fn(&SessionInfo) -> bool {
     let input = input.trim();
     let query = input.to_lowercase();
     let endpoint = parse_endpoint(input, true).ok();
@@ -16,6 +13,33 @@ fn refresh(picker: &QuickConnectWindow, sessions: &VecModel<SessionInfo>, prefer
         .as_ref()
         .and_then(|endpoint| endpoint.host.parse::<IpAddr>().ok())
         .map(|address| address.to_canonical());
+    move |row| {
+        row.name.to_lowercase().contains(&query)
+            || row.host.to_lowercase().contains(&query)
+            || endpoint.as_ref().is_some_and(|endpoint| {
+                if row.builtin
+                    || !row.serial_detail.is_empty()
+                    || endpoint.port.is_some_and(|port| i32::from(port) != row.port)
+                    || endpoint.user.as_deref().is_some_and(|user| user != row.user.as_str())
+                {
+                    return false;
+                }
+                let host = row.host.trim_start_matches('[').trim_end_matches(']');
+                host.eq_ignore_ascii_case(&endpoint.host)
+                    || address.is_some_and(|address| {
+                        host.parse::<IpAddr>()
+                            .is_ok_and(|host| host.to_canonical() == address)
+                    })
+            })
+    }
+}
+
+fn refresh(picker: &QuickConnectWindow, sessions: &VecModel<SessionInfo>, preferred: &str) {
+    picker.invoke_dismiss_menu();
+    let group = picker.get_group();
+    let input = picker.get_query();
+    let query = input.trim();
+    let matches = matching_sessions(query);
     let mut groups = vec![SharedString::new()];
     let mut rows = Vec::new();
     for row in sessions.iter() {
@@ -34,22 +58,7 @@ fn refresh(picker: &QuickConnectWindow, sessions: &VecModel<SessionInfo>, prefer
         if query.is_empty() {
             !valid_group || group.is_empty() || row.group == group
         } else {
-            row.name.to_lowercase().contains(&query)
-                || row.host.to_lowercase().contains(&query)
-                || endpoint.as_ref().is_some_and(|endpoint| {
-                    if row.builtin || !row.serial_detail.is_empty()
-                        || endpoint.port.is_some_and(|port| i32::from(port) != row.port)
-                        || endpoint.user.as_deref().is_some_and(|user| user != row.user.as_str())
-                    {
-                        return false;
-                    }
-                    let host = row.host.trim_start_matches('[').trim_end_matches(']');
-                    host.eq_ignore_ascii_case(&endpoint.host)
-                        || address.is_some_and(|address| {
-                            host.parse::<IpAddr>()
-                                .is_ok_and(|host| host.to_canonical() == address)
-                        })
-                })
+            matches(row)
         }
     });
     let selected = rows
@@ -75,6 +84,69 @@ fn selected_id(picker: &QuickConnectWindow) -> SharedString {
         .and_then(|i| picker.get_rows().row_data(i))
         .map(|row| row.id)
         .unwrap_or_default()
+}
+
+pub(super) fn wire_recent(
+    main: &AppWindow,
+    store: Rc<RefCell<ConfigStore>>,
+    registry: Rc<WindowRegistry<slint::Weak<AppWindow>>>,
+) {
+    let owner = main.as_weak();
+    let config = store.clone();
+    main.on_refresh_recent_sessions(move || {
+        let Some(window) = owner.upgrade() else { return };
+        let selected = usize::try_from(window.get_recent_session_selected())
+            .ok()
+            .and_then(|index| window.get_recent_sessions().row_data(index))
+            .map(|row| row.id);
+        let query = window.get_recent_session_query();
+        let mut rows = recent_session_rows(&config.borrow());
+        window.set_has_recent_sessions(!rows.is_empty());
+        rows.retain(matching_sessions(query.as_str()));
+        let next = selected
+            .and_then(|id| rows.iter().position(|row| row.id == id))
+            .or_else(|| (!rows.is_empty()).then_some(0));
+        window.set_recent_sessions(ModelRc::new(VecModel::from(rows)));
+        window.set_recent_session_selected(next.map_or(-1, |index| index as i32));
+    });
+
+    let refresh_windows = move || {
+        registry.for_each(|weak| {
+            if let Some(window) = weak.upgrade() {
+                window.invoke_refresh_recent_sessions();
+            }
+        });
+    };
+    let refresh = refresh_windows.clone();
+    let config = store.clone();
+    main.on_record_recent_session(move |id| {
+        let result = config.borrow_mut().record_session_use(id.as_str());
+        match result {
+            Ok(true) => refresh(),
+            Ok(false) => (),
+            Err(error) => tracing::warn!("save recent session: {error:#}"),
+        }
+    });
+    let owner = main.as_weak();
+    main.on_clear_recent_sessions(move || {
+        let result = store.borrow_mut().clear_recent_sessions();
+        let message = match result {
+            Ok(changed) => {
+                if changed {
+                    refresh_windows();
+                }
+                ""
+            }
+            Err(error) => {
+                tracing::warn!("clear recent sessions: {error:#}");
+                t("无法清空最近连接记录", "Could not clear recent connections")
+            }
+        };
+        if let Some(window) = owner.upgrade() {
+            window.set_recent_session_error(message.into());
+        }
+    });
+    main.invoke_refresh_recent_sessions();
 }
 
 fn restore_geometry(

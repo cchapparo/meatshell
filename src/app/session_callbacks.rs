@@ -1347,14 +1347,19 @@ pub(super) fn wire_session_callbacks(
             // native window rather than in one of our tabs.
             if session.kind == SessionKind::Rdp {
                 let message = match crate::rdp::launch(&session) {
-                    Ok(started) => format!(
-                        "{} {}",
-                        t(
-                            "已用系统远程桌面打开",
-                            "Opened with the system remote desktop client"
-                        ),
-                        started
-                    ),
+                    Ok(started) => {
+                        if let Some(w) = weak.upgrade() {
+                            w.invoke_record_recent_session(id.as_str().into());
+                        }
+                        format!(
+                            "{} {}",
+                            t(
+                                "已用系统远程桌面打开",
+                                "Opened with the system remote desktop client"
+                            ),
+                            started
+                        )
+                    }
                     Err(err) => format!("{}: {err}", t("RDP 启动失败", "Failed to start RDP")),
                 };
                 tracing::info!("{message}");
@@ -1749,6 +1754,7 @@ pub(super) fn listen_for_config_changes(ctx: &WinCtx, sessions_model: &Rc<VecMod
                 w.set_lang_en(crate::i18n::is_en());
                 key_library::refresh(&w, &store.borrow());
                 w.invoke_refresh_quick_connect();
+                w.invoke_refresh_recent_sessions();
                 // Command-bar visibility is a global preference.
                 w.set_cmd_bar_hidden(store.borrow().cmd_bar_hidden());
                 // Persisted terminal font size (settings stepper) is global too.

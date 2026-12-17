@@ -306,6 +306,12 @@ msgstr "可用/大小"
 msgid "Copy"
 msgstr "复制"
 
+msgid "Copy address"
+msgstr "复制地址"
+
+msgid "Fill command input"
+msgstr "填入命令输入框"
+
 msgid "Paste"
 msgstr "粘贴"
 
@@ -509,6 +515,9 @@ msgstr "软件"
 
 msgid "Confirm delete"
 msgstr "确认删除"
+
+msgid "Delete this quick command?"
+msgstr "要删除这条快捷命令吗？"
 
 msgid "Delete this item? This cannot be undone."
 msgstr "确定删除此项？此操作不可撤销。"

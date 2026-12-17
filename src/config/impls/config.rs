@@ -762,6 +762,97 @@ impl ConfigStore {
         self.cache.sessions.iter().find(|s| s.id == id)
     }
 
+    /// Persist a display-name change in place without replacing the session.
+    pub(crate) fn rename_session(&mut self, id: &str, name: &str) -> Result<bool> {
+        let name = name.trim();
+        anyhow::ensure!(!name.is_empty(), "session name must not be empty");
+        let index = self
+            .cache
+            .sessions
+            .iter()
+            .position(|session| session.id == id)
+            .with_context(|| format!("session not found: {id}"))?;
+        if self.cache.sessions[index].name == name {
+            return Ok(false);
+        }
+        let snapshot = self.disk_snapshot.get_mut().clone();
+        if let Some(snapshot) = snapshot {
+            let _lock = lock_config(&self.path)?;
+            if read_config_snapshot(&self.path)?.as_deref() != Some(snapshot.as_str()) {
+                anyhow::bail!("Configuration changed in another process; reload before saving.");
+            }
+            // Write the name into the saved document in place. In particular,
+            // leave encrypted credentials byte-for-byte identical so a desktop
+            // instance can recognize and adopt the name-only change.
+            let mut disk: serde_json::Value = serde_json::from_str(&snapshot)?;
+            let session = disk["sessions"]
+                .as_array_mut()
+                .and_then(|sessions| sessions.iter_mut().find(|row| row["id"].as_str() == Some(id)))
+                .with_context(|| format!("session not found: {id}"))?;
+            session["name"] = serde_json::Value::String(name.to_owned());
+            self.publish_config_snapshot(serde_json::to_string_pretty(&disk)?)?;
+            self.cache.sessions[index].name = name.to_owned();
+            return Ok(true);
+        }
+        let previous_name = std::mem::replace(&mut self.cache.sessions[index].name, name.to_owned());
+        if let Err(error) = self.save() {
+            self.cache.sessions[index].name = previous_name;
+            return Err(error);
+        }
+        Ok(true)
+    }
+
+    /// Adopt external name and history changes without replacing the live
+    /// desktop store or rebasing over unrelated changes to the profile.
+    #[cfg_attr(feature = "headless", allow(dead_code))]
+    pub(crate) fn refresh_session_names(&mut self) -> Result<bool> {
+        let Some(raw) = read_config_snapshot(&self.path)? else {
+            return Ok(false);
+        };
+        let Some(snapshot) = self.disk_snapshot.get_mut().as_deref() else {
+            return Ok(false);
+        };
+        if raw == snapshot {
+            return Ok(false);
+        }
+        let mut previous: serde_json::Value = serde_json::from_str(snapshot)?;
+        let mut current: serde_json::Value = serde_json::from_str(&raw)?;
+        let Some(previous_names) = take_session_names(&mut previous) else {
+            return Ok(false);
+        };
+        let Some(current_names) = take_session_names(&mut current) else {
+            return Ok(false);
+        };
+        // History is independently written by clients. Merge it with pending
+        // history operations before adopting the new full-file revision.
+        let history = current
+            .as_object_mut()
+            .and_then(|cfg| cfg.remove("command_history"));
+        previous
+            .as_object_mut()
+            .and_then(|cfg| cfg.remove("command_history"));
+        if current != previous || current_names == previous_names {
+            return Ok(false);
+        }
+        let mut history: Vec<String> = history
+            .map(serde_json::from_value)
+            .transpose()?
+            .unwrap_or_default();
+        super::history::apply(&mut history, self.pending_history.get_mut());
+        let mut changed = false;
+        for session in &mut self.cache.sessions {
+            if let Some(name) = current_names.get(&session.id) {
+                if previous_names.get(&session.id) != Some(name) && session.name != *name {
+                    session.name.clone_from(name);
+                    changed = true;
+                }
+            }
+        }
+        self.cache.command_history = history;
+        *self.disk_snapshot.get_mut() = Some(raw);
+        Ok(changed)
+    }
+
     pub fn download_dir(&self) -> &str {
         &self.cache.download_dir
     }
@@ -1982,7 +2073,13 @@ impl ConfigStore {
             let enc = Self::encrypt(&self.key, disk.webdav_password.as_str())?;
             disk.webdav_password = Secret::new(enc);
         }
-        let raw = serde_json::to_string_pretty(&disk)?;
+        self.publish_config_snapshot(serde_json::to_string_pretty(&disk)?)?;
+        self.pending_history.borrow_mut().clear();
+        Ok(())
+    }
+
+    /// Publish an already prepared snapshot while the caller holds the lock.
+    fn publish_config_snapshot(&self, raw: String) -> Result<()> {
         // Write to a sibling temp file then rename — cheap atomicity.
         let tmp = self.path.with_extension("json.tmp");
         fs::write(&tmp, &raw).with_context(|| format!("failed to write {}", tmp.display()))?;
@@ -1999,7 +2096,6 @@ impl ConfigStore {
         fs::rename(&tmp, &self.path)
             .with_context(|| format!("failed to finalise {}", self.path.display()))?;
         *self.disk_snapshot.borrow_mut() = Some(raw.clone());
-        self.pending_history.borrow_mut().clear();
         self.sync_backup(&raw);
         Ok(())
     }
@@ -3002,6 +3098,21 @@ pub(super) fn read_config_snapshot(path: &Path) -> Result<Option<String>> {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(err) => Err(err).context("cannot read configuration revision"),
     }
+}
+
+#[cfg_attr(feature = "headless", allow(dead_code))]
+fn take_session_names(
+    config: &mut serde_json::Value,
+) -> Option<std::collections::HashMap<String, String>> {
+    let rows = config.get_mut("sessions")?.as_array_mut()?;
+    rows.iter_mut()
+        .map(|row| {
+            let row = row.as_object_mut()?;
+            let id = row.get("id")?.as_str()?.to_owned();
+            let name = row.remove("name")?.as_str()?.to_owned();
+            Some((id, name))
+        })
+        .collect()
 }
 
 #[cfg(test)]

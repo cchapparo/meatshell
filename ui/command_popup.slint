@@ -1,6 +1,6 @@
 import { Button, LineEdit } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { IconButton } from "widgets.slint";
+import { CopyIconButton, IconButton } from "widgets.slint";
 
 export struct CommandPopupRow {
     label: string,
@@ -123,7 +123,7 @@ export component CommandPopup inherits Rectangle {
                             : item-touch.has-hover ? Theme.bg-hover : transparent;
                         item-touch := TouchArea {
                             mouse-cursor: pointer;
-                            clicked => { root.selected-index = i; root.activate(i, false); }
+                            clicked => { root.selected-index = i; root.activate(i, !root.quick); }
                         }
                         HorizontalLayout {
                             padding-left: 8px; spacing: 2px;
@@ -138,10 +138,12 @@ export component CommandPopup inherits Rectangle {
                                 fg: Theme.success; tooltip: root.lang-en ? "Run on this terminal" : "在当前终端执行";
                                 clicked => { root.activate(i, true); }
                             }
-                            IconButton {
-                                glyph: "\u{E14D}"; font-family: "Material Icons";
-                                tooltip: root.lang-en ? "Copy" : "复制";
-                                clicked => { root.copy(i); }
+                            CopyIconButton {
+                                tooltip: root.quick ? @tr("Copy") : @tr("Fill command input");
+                                clicked => {
+                                    if root.quick { root.copy(i); }
+                                    else { root.activate(i, false); }
+                                }
                             }
                             IconButton {
                                 glyph: "×"; fg: Theme.danger;

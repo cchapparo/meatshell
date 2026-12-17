@@ -1,12 +1,11 @@
 import { Theme } from "theme.slint";
-import { PrimaryButton, GhostButton } from "widgets.slint";
+import { PrimaryButton, GhostButton, SessionIcon } from "widgets.slint";
 import { ScrollView } from "std-widgets.slint";
 
 export struct SessionInfo {
     id: string,
     name: string,
     host: string,
-    flag: image,
     serial-detail: string, // device, baud rate and framing; empty for non-serial sessions
     port: int,
     user: string,
@@ -24,6 +23,7 @@ component SessionRow inherits Rectangle {
     in property <bool> compact;
     callback connect();
     callback edit();
+    callback copy-address(string);
     callback duplicate();
     callback move-to-group(string);
     callback remove();
@@ -62,6 +62,7 @@ component SessionRow inherits Rectangle {
     // Remember where the right-click landed so the popup can appear there.
     property <length> ctx-x;
     property <length> ctx-y;
+    property <string> ctx-address;
 
     touch := TouchArea {
         mouse-cursor: root.grab-dragging ? move : pointer;
@@ -74,6 +75,7 @@ component SessionRow inherits Rectangle {
             if (!root.system-row && e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
                 ctx-x = self.mouse-x;
                 ctx-y = self.mouse-y;
+                ctx-address = root.session.serial-detail == "" ? root.session.host : "";
                 ctx-menu.show();
             } else if (e.button == PointerEventButton.left) {
                 if (e.kind == PointerEventKind.down) {
@@ -177,6 +179,25 @@ component SessionRow inherits Rectangle {
                     }
                 }
 
+                if root.ctx-address != "" : Rectangle {
+                    height: 28px;
+                    border-radius: Theme.radius-sm;
+                    background: copy-ta.has-hover ? Theme.bg-hover : transparent;
+                    copy-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.copy-address(root.ctx-address);
+                            ctx-menu.close();
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        spacing: 8px;
+                        Text { text: "\u{E14D}"; font-family: "Material Icons"; color: Theme.text-secondary; font-size: Theme.fs-sm; vertical-alignment: center; }
+                        Text { text: @tr("Copy address"); color: Theme.text-primary; font-size: Theme.fs-md; vertical-alignment: center; horizontal-stretch: 1; }
+                    }
+                }
+
                 // Duplicate — clone this session as a starting point (#41).
                 if !root.system-row : Rectangle {
                     height: 28px;
@@ -266,21 +287,7 @@ component SessionRow inherits Rectangle {
         padding-right: 10px;
         spacing: root.compact ? 8px : 12px;
 
-        Rectangle {
-            width: 18px; height: 18px;
-            y: (parent.height - self.height) / 2;
-            border-radius: 3px;
-            background: Theme.bg-elevated;
-            if root.session.flag.width > 0 : Image { source: root.session.flag; image-fit: contain; }
-            if root.session.flag.width == 0 : Text {
-                text: root.system-row ? "\u{E30A}" : "\u{E875}";   // terminal / server
-                font-family: "Material Icons";
-                color: Theme.text-secondary;
-                font-size: Theme.fs-sm;
-                horizontal-alignment: center;
-                vertical-alignment: center;
-            }
-        }
+        SessionIcon { y: (parent.height - self.height) / 2; }
 
         if root.compact : VerticalLayout {
             horizontal-stretch: 1;
@@ -360,6 +367,7 @@ export component Welcome inherits Rectangle {
     callback import-ssh-config();
     callback connect-session(string);
     callback edit-session(string);
+    callback copy-address(string);
     callback duplicate-session(string);
     callback move-session(string /* id */, string /* group */);
     // Drag-to-reorder a host card among its same-group siblings (dir: -1/1).
@@ -798,6 +806,7 @@ export component Welcome inherits Rectangle {
                             list-dragging: root.list-dragging;
                             connect => { root.connect-session(session.id); }
                             edit => { root.edit-session(session.id); }
+                            copy-address(address) => { root.copy-address(address); }
                             duplicate => { root.duplicate-session(session.id); }
                             move-to-group(g) => { root.move-session(session.id, g); }
                             reorder(dir) => { return root.reorder-session(root.drag-id, dir); }

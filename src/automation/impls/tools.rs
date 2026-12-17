@@ -32,6 +32,7 @@ async fn call_inner(name: &str, arguments: &Value, frontend: Frontend) -> Result
     match name {
         "list_sessions" => list_sessions(arguments, frontend),
         "get_session" => get_session(arguments, frontend),
+        "rename_session" => rename_session(arguments, frontend),
         "import_sessions" => import_sessions(arguments, frontend),
         "run_command" => run_command(arguments, frontend).await,
         "list_remote_files" => list_remote_files(arguments, frontend).await,
@@ -49,6 +50,7 @@ pub(crate) fn validate_arguments(name: &str, arguments: &Value) -> Result<()> {
     match name {
         "list_sessions" => list_sessions_args(arguments).map(drop),
         "get_session" => session_id_arg(arguments).map(drop),
+        "rename_session" => rename_session_args(arguments).map(drop),
         "import_sessions" => import_args(arguments).map(drop),
         "run_command" => run_command_args(arguments).map(drop),
         "list_remote_files" => list_remote_files_args(arguments).map(drop),
@@ -72,6 +74,12 @@ fn list_sessions_args(arguments: &Value) -> Result<ListSessionsArgs<'_>> {
     Ok(ListSessionsArgs {
         group: optional_string(arguments, "group")?,
     })
+}
+
+fn rename_session_args(arguments: &Value) -> Result<(&str, &str)> {
+    let session_id = session_id_arg(arguments)?;
+    let new_name = required_nonempty_string(arguments, "new_name")?.trim();
+    Ok((session_id, new_name))
 }
 
 #[derive(Debug, PartialEq)]
@@ -372,6 +380,14 @@ fn get_session(arguments: &Value, frontend: Frontend) -> Result<Value> {
     let id = session_id_arg(arguments)?;
     let store = load_store(frontend)?;
     Ok(safe_session(visible_session(&store, id, frontend)?))
+}
+
+fn rename_session(arguments: &Value, frontend: Frontend) -> Result<Value> {
+    let (id, name) = rename_session_args(arguments)?;
+    let mut store = load_store(frontend)?;
+    visible_session(&store, id, frontend)?;
+    let changed = store.rename_session(id, name)?;
+    Ok(json!({ "session_id": id, "name": name, "changed": changed }))
 }
 
 async fn run_command(arguments: &Value, frontend: Frontend) -> Result<Value> {

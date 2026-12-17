@@ -1,5 +1,41 @@
 use super::*;
 
+pub(super) fn wire_delete_confirmation(window: &AppWindow, store: Rc<RefCell<ConfigStore>>) {
+    let pending = Rc::new(RefCell::new(None));
+    let weak = window.as_weak();
+    let request_store = store.clone();
+    let request_pending = pending.clone();
+    window.on_request_quick_command_delete(move |index| {
+        let Some(window) = weak.upgrade() else { return };
+        if window.get_quick_command_delete_open() {
+            return;
+        }
+        let Some(command) = usize::try_from(index).ok()
+            .and_then(|i| request_store.borrow().quick_commands().get(i).cloned())
+        else {
+            return;
+        };
+        window.set_quick_command_delete_name(command.name.as_str().into());
+        *request_pending.borrow_mut() = Some((index, command));
+        window.set_quick_command_delete_open(true);
+    });
+
+    let weak = window.as_weak();
+    window.on_resolve_quick_command_delete(move |confirmed| {
+        let target = pending.borrow_mut().take();
+        let Some(window) = weak.upgrade() else { return };
+        window.set_quick_command_delete_open(false);
+        window.set_quick_command_delete_name(SharedString::new());
+        if let (true, Some((index, command))) = (confirmed, target) {
+            // A different window may have edited or reordered the commands.
+            let still_matches = store.borrow().quick_commands().get(index as usize) == Some(&command);
+            if still_matches {
+                window.invoke_delete_quick_command(index);
+            }
+        }
+    });
+}
+
 /// Variable-width named tiles, laid out separately for each panel's viewport.
 /// Width is capped so one long name cannot force horizontal scrolling.
 fn layout_command_tiles(

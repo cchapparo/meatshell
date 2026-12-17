@@ -6,7 +6,7 @@ use std::fs;
 
 const HISTORY_LIMIT: usize = 200;
 
-fn apply(history: &mut Vec<String>, changes: &[HistoryChange]) {
+pub(super) fn apply(history: &mut Vec<String>, changes: &[HistoryChange]) {
     for change in changes {
         match change {
             HistoryChange::Record(command) => {

@@ -68,6 +68,20 @@ fn base_definitions() -> Value {
             }
         },
         {
+            "name": "rename_session",
+            "description": "Set the display name of one saved MeatShell session using its stable ID. Does not connect to the server or modify any connection settings. Returns the saved name and whether it changed.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "session_id": { "type": "string" },
+                    "new_name": { "type": "string", "minLength": 1, "description": "New display name. Leading and trailing whitespace is removed." }
+                },
+                "required": ["session_id", "new_name"],
+                "additionalProperties": false
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
+        },
+        {
             "name": "run_command",
             "description": "Execute one non-interactive command on a saved SSH session. Requires the MCP saved-credentials and arbitrary-command permissions.",
             "inputSchema": {
@@ -275,6 +289,7 @@ mod tests {
             names,
             [
                 "get_session",
+                "rename_session",
                 "run_command",
                 "list_remote_files",
                 "read_remote_text_file",

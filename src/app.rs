@@ -39,7 +39,6 @@ mod save_tab_session;
 mod session_callbacks;
 mod session_event;
 mod session_editor;
-mod session_flags;
 mod session_models;
 mod session_runtime;
 mod session_trigger;
@@ -353,6 +352,8 @@ pub fn run(_intent: crate::app::launch::LaunchIntent) -> Result<()> {
     crate::update::inplace::cleanup_after_update();
     open_window(core.clone(), false, None)?;
     let tray_timer = tray::install(core.clone());
+    let session_names_timer =
+        session_callbacks::watch_session_names(core.store.clone(), core.registry.clone());
 
     // Publish the core to the UI thread so the IPC listener's
     // invoke_from_event_loop closures can open windows without capturing the
@@ -377,6 +378,7 @@ pub fn run(_intent: crate::app::launch::LaunchIntent) -> Result<()> {
     NEW_WINDOW_CORE.with(|c| *c.borrow_mut() = None);
     tray::clear();
     drop(tray_timer);
+    drop(session_names_timer);
     if let Ok(core_owned) = Rc::try_unwrap(core) {
         if let Ok(runtime) = Arc::try_unwrap(core_owned.runtime) {
             runtime.shutdown_timeout(std::time::Duration::from_secs(2));

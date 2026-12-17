@@ -70,6 +70,36 @@ pub(super) fn sync_sessions_for_window(
     }
 }
 
+/// One watcher per desktop process, shared by every main window and picker.
+pub(super) fn watch_session_names(
+    store: Rc<RefCell<ConfigStore>>,
+    registry: Rc<WindowRegistry<slint::Weak<AppWindow>>>,
+) -> slint::Timer {
+    let path = store.borrow().path.clone();
+    let mut last_revision = None;
+    let timer = slint::Timer::default();
+    timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_secs(1),
+        move || {
+            let revision = std::fs::metadata(&path)
+                .and_then(|metadata| Ok((metadata.modified()?, metadata.len())))
+                .ok();
+            if revision.is_some() && revision == last_revision {
+                return;
+            }
+            last_revision = revision;
+            let result = store.borrow_mut().refresh_session_names();
+            match result {
+                Ok(true) => registry.broadcast_config_changed(),
+                Ok(false) => {}
+                Err(error) => tracing::warn!("refresh externally renamed sessions: {error:#}"),
+            }
+        },
+    );
+    timer
+}
+
 /// Parse the batch-import textarea (#150). Each non-empty, non-`#` line is
 /// `host|port|user|password|name`; trailing fields are optional (port → 22,
 /// user → root, password → none, name → user@host). A leading header row such as
@@ -542,26 +572,25 @@ pub(super) fn wire_session_callbacks(
             if name.is_empty() {
                 return t("请输入会话名称", "Enter a session name").into();
             }
-            {
+            let changed = {
                 let mut store = store.borrow_mut();
-                let Some(index) = store.cache.sessions.iter().position(|row| row.id == id.as_str())
-                else {
+                if store.get(id.as_str()).is_none() {
                     return t("找不到会话", "Session no longer exists").into();
-                };
-                if store.cache.sessions[index].name == name {
-                    return SharedString::new();
                 }
-                let old = std::mem::replace(&mut store.cache.sessions[index].name, name.to_owned());
-                if let Err(e) = store.save() {
-                    store.cache.sessions[index].name = old;
-                    tracing::warn!("save renamed session: {e}");
-                    return t(
-                        "保存失败，请检查配置文件后重试",
-                        "Could not save. Check the configuration file and try again.",
-                    ).into();
+                match store.rename_session(id.as_str(), name) {
+                    Ok(changed) => changed,
+                    Err(e) => {
+                        tracing::warn!("save renamed session: {e}");
+                        return t(
+                            "保存失败，请检查配置文件后重试",
+                            "Could not save. Check the configuration file and try again.",
+                        ).into();
+                    }
                 }
+            };
+            if changed {
+                registry.broadcast_config_changed();
             }
-            registry.broadcast_config_changed();
             SharedString::new()
         });
     }
@@ -1373,7 +1402,6 @@ pub(super) fn wire_session_callbacks(
                 id: tab_id.clone().into(),
                 title_len: tab_title_len(&tab_title),
                 title: tab_title.into(),
-                flag: super::session_flags::flag(&session),
                 kind: "terminal".into(),
                 connected: false,
                 // Local shells offer "Add to session list" (#501).

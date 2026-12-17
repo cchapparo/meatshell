@@ -180,7 +180,7 @@ def main():
             assert request(listing, token(sub='mallory'), a)[0] == 403
             assert request(listing, token(exp=int(time.time())-1), a)[0] == 401
             status, _, listed = request(listing, alice, a)
-            assert status == 200 and len(listed['result']['tools']) == 8
+            assert status == 200 and len(listed['result']['tools']) == 9
             assert all(t.get('securitySchemes') == t.get('_meta', {}).get('securitySchemes') and t['securitySchemes'][0]['type'] == 'oauth2' for t in listed['result']['tools'])
             assert request(method='GET', auth=alice, session=a)[0] == 405
             print('PASS: authenticated initialize/list, OAuth tool metadata and principal session isolation')
@@ -208,6 +208,15 @@ def main():
             _, _, value = call('run_command', dict(session_id='fixture', command='whoami'))
             assert value['result']['isError'] and 'saved' in json.dumps(value).lower()
             print('PASS: redacted read tool; command, file transfer, import and saved-credential gates')
+
+            status, _, renamed = call('rename_session', dict(saved_session_id='fixture', new_name='  Renamed fixture  '))
+            assert status == 200 and not renamed['result'].get('isError')
+            assert renamed['result']['structuredContent'] == dict(session_id='fixture', name='Renamed fixture', changed=True)
+            renamed_row = json.loads(saved.read_text())['sessions'][0]
+            assert (renamed_row['id'], renamed_row['name'], renamed_row['host'], renamed_row['port']) == (
+                'fixture', 'Renamed fixture', '127.0.0.1', 1)
+            config['sessions'][0]['name'] = 'Renamed fixture'
+            print('PASS: authenticated rename changes only the saved display name')
 
             assert request(auth=alice, session=a, raw='x'*(1024*1024+1))[0] == 413
             assert request(auth=alice, session=a, raw='{bad')[0] == 400

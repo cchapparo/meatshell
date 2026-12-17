@@ -12,6 +12,7 @@ pub(super) fn wire_key_input(
 ) {
     super::command_popup::wire(window);
     super::quick_commands::wire_bottom_commands(window, store.clone());
+    super::quick_commands::wire_delete_confirmation(window, store.clone());
     wire_tunnel_callbacks(
         window,
         handles.clone(),
@@ -74,11 +75,18 @@ pub(super) fn wire_key_input(
                 let mut s = store_rc.borrow_mut();
                 let mut v = s.quick_commands().to_vec();
                 let i = index as usize;
-                if i < v.len() {
-                    v.remove(i);
+                if i >= v.len() {
+                    return;
                 }
+                let removed = v.remove(i);
                 s.set_quick_commands(v);
-                let _ = s.save();
+                if let Err(error) = s.save() {
+                    let mut v = s.quick_commands().to_vec();
+                    v.insert(i, removed);
+                    s.set_quick_commands(v);
+                    tracing::warn!("failed to save quick command deletion: {error:#}");
+                    return;
+                }
             }
             if let Some(w) = weak.upgrade() {
                 // Deleting the entry being edited resets the form; deleting one

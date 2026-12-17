@@ -1,5 +1,5 @@
 import { ModalLayer } from "modal.slint";
-import { AppMenuItem } from "widgets.slint";
+import { AppMenuItem, SessionIcon } from "widgets.slint";
 import { WindowTitleBar, WindowResizeEdges } from "window_chrome.slint";
 import { Theme, ThemePalette } from "theme.slint";
 import { SessionInfo } from "welcome.slint";
@@ -16,17 +16,14 @@ component CellText inherits Text {
 
 component Columns inherits HorizontalLayout {
     in property <string> name;
-    in property <image> flag;
+    in property <bool> show-session-icon;
     in property <string> host;
     in property <string> port;
     in property <string> user;
     spacing: 8px; padding-left: 9px; padding-right: 9px;
     HorizontalLayout {
         horizontal-stretch: 4; min-width: 24px; preferred-width: 24px; spacing: 5px;
-        if root.flag.width > 0 : Image {
-            source: root.flag; width: 18px * Theme.ui-scale; height: self.width;
-            y: (parent.height - self.height) / 2; image-fit: contain;
-        }
+        if root.show-session-icon : SessionIcon { y: (parent.height - self.height) / 2; }
         CellText { text: root.name; horizontal-stretch: 1; min-width: 0px; }
     }
     CellText { text: root.host; horizontal-stretch: 5; min-width: 24px; preferred-width: 24px; }
@@ -99,6 +96,7 @@ export component QuickConnectWindow inherits Window {
         {label: root.lang-en ? "Connect" : "连接", glyph: "\u{E037}", action: "connect", available: true},
         {label: @tr("Edit"), glyph: "\u{E3C9}", action: "edit", available: true},
         {label: @tr("Rename") + "   F2", glyph: "\u{E264}", action: "rename", available: true},
+        {label: @tr("Copy address"), glyph: "\u{E14D}", action: "copy-address", available: root.current.host != "" && root.current.serial-detail == ""},
         {label: @tr("Duplicate"), glyph: "\u{E14D}", action: "duplicate", available: true},
         {label: @tr("Move to") + "  ›", glyph: "\u{E2C7}", action: "destinations", available: true},
         {label: root.lang-en ? "Move up" : "上移", glyph: "\u{E5D8}", action: "up", available: root.query == "" && root.selected > 0 && root.rows[root.selected - 1].group == root.target-group},
@@ -244,7 +242,7 @@ export component QuickConnectWindow inherits Window {
                             y: i * list.row-height; height: list.row-height;
                             background: root.selected == i ? Theme.bg-active : row-touch.has-hover ? Theme.bg-hover : Theme.bg-panel;
                             Columns {
-                                flag: row.flag; name: row.name; host: row.serial-detail != "" ? row.serial-detail : row.host;
+                                show-session-icon: true; name: row.name; host: row.serial-detail != "" ? row.serial-detail : row.host;
                                 port: row.port > 0 && row.serial-detail == "" ? row.port : ""; user: row.user;
                             }
                             if root.selected == i : Rectangle { x: 0px; width: 2px; background: Theme.accent; }

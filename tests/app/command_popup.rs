@@ -159,6 +159,15 @@ fn command_popup_filters_recalls_runs_and_restores_terminal_focus() {
         let deleted = Rc::new(Cell::new(-1));
         let calls = deleted.clone();
         ui.on_delete_quick_command(move |i| calls.set(i));
+        let mut commands = vec![crate::config::QuickCommand::default(); 8];
+        commands[7].name = "查看容器".into();
+        commands[7].command = "docker ps -a".into();
+        let mut store = crate::config::fixture_store(
+            std::env::temp_dir().join(format!("quick-delete-{}.json", uuid::Uuid::new_v4())),
+            vec![],
+        );
+        store.set_quick_commands(commands);
+        crate::app::quick_commands::wire_delete_confirmation(&ui, Rc::new(RefCell::new(store)));
         let typed = Rc::new(RefCell::new(Vec::new()));
         let calls = typed.clone();
         ui.on_send_key(move |tab, text, _, _, _| calls.borrow_mut().push((tab, text)));
@@ -218,6 +227,43 @@ fn command_popup_filters_recalls_runs_and_restores_terminal_focus() {
         key(Key::Return.into());
         assert_eq!(ran.borrow().last().unwrap().1, "systemctl status nginxx");
         assert!(!ran.borrow().last().unwrap().2);
+
+        ui.invoke_toggle_command_popup();
+        settle();
+        click(720.0, 213.0); // blank space within the first history row
+        assert_eq!(ran.borrow().last().unwrap().1, history[0]);
+        assert!(!ran.borrow().last().unwrap().2);
+        assert!(!ui.get_command_popup_open());
+
+        ui.invoke_toggle_command_popup();
+        settle();
+        let run_count = ran.borrow().len();
+        click(894.0, 243.0); // former copy button on the second history row
+        settle();
+        assert!(!ui.get_command_popup_open());
+        assert_eq!(ran.borrow().len(), run_count);
+        assert!(copied.borrow().is_empty());
+        key(Key::Return.into());
+        assert_eq!(ran.borrow().last().unwrap().1, history[1]);
+
+        // The command bar's history dropdown uses the same mouse actions.
+        ui.set_history_view(ModelRc::new(VecModel::from(history.clone())));
+        click(1062.0, 745.0);
+        settle();
+        let run_count = ran.borrow().len();
+        click(1050.0, 574.0);
+        settle();
+        assert_eq!(ran.borrow().len(), run_count + 1);
+        assert_eq!(ran.borrow().last().unwrap().1, history[0]);
+        click(1062.0, 745.0);
+        settle();
+        let run_count = ran.borrow().len();
+        click(1142.0, 602.0);
+        settle();
+        assert_eq!(ran.borrow().len(), run_count);
+        assert!(copied.borrow().is_empty());
+        key(Key::Return.into());
+        assert_eq!(ran.borrow().last().unwrap().1, history[1]);
 
         ui.invoke_toggle_command_popup();
         settle();
@@ -283,6 +329,10 @@ fn command_popup_filters_recalls_runs_and_restores_terminal_focus() {
         assert!(ui.get_command_popup_quick());
         assert_eq!(ui.get_command_popup_rows().row_count(), 1);
         ui.invoke_command_popup_remove(0);
+        assert!(ui.get_quick_command_delete_open());
+        assert_eq!(ui.get_quick_command_delete_name(), "查看容器");
+        assert_eq!(deleted.get(), -1);
+        ui.invoke_resolve_quick_command_delete(true);
         assert_eq!(deleted.get(), 7);
         key(Key::Escape.into());
         settle();

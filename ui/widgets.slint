@@ -1,5 +1,30 @@
 import { Theme } from "theme.slint";
 
+// Shared session icon for the connection lists and open terminal tabs.
+export component SessionIcon inherits Rectangle {
+    width: 18px * Theme.ui-scale;
+    height: self.width;
+
+    Rectangle {
+        x: 1px * Theme.ui-scale;
+        y: 3px * Theme.ui-scale;
+        width: 16px * Theme.ui-scale;
+        height: 12px * Theme.ui-scale;
+        border-radius: 2px * Theme.ui-scale;
+        border-width: 1px * Theme.ui-scale;
+        border-color: Theme.dark ? #aeb3be : #808690;
+        background: #333844;
+
+        Path {
+            x: 4px * Theme.ui-scale; y: 3px * Theme.ui-scale;
+            width: 8px * Theme.ui-scale; height: 6px * Theme.ui-scale;
+            viewbox-width: 8; viewbox-height: 6;
+            commands: "M0.75 1 L3 3 L0.75 5 M4.5 5 H7.25";
+            stroke: #f4f6fa; stroke-width: 1px * Theme.ui-scale;
+        }
+    }
+}
+
 // --- IconButton ------------------------------------------------------------
 // A small square action button that accepts a single-character glyph (or short text).
 // Keeps visual language consistent across the app.
@@ -32,6 +57,23 @@ export component IconButton inherits Rectangle {
     touch := TouchArea {
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
+    }
+}
+
+export component CopyIconButton inherits IconButton {
+    accessible-role: button;
+    accessible-label: root.tooltip;
+
+    Path {
+        width: min(root.size - 6px, 16px * Theme.ui-scale);
+        height: self.width;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        viewbox-width: 20;
+        viewbox-height: 20;
+        commands: "M5.5 14 H4.5 Q3 14 3 12.5 V4.5 Q3 3 4.5 3 H12.5 Q14 3 14 4.5 V5.5 M8.5 7 H15.5 Q17 7 17 8.5 V15.5 Q17 17 15.5 17 H8.5 Q7 17 7 15.5 V8.5 Q7 7 8.5 7 Z";
+        stroke: root.fg;
+        stroke-width: 1.4px * Theme.ui-scale;
     }
 }
 
@@ -394,7 +436,9 @@ export component AppMenuItem inherits Rectangle {
     callback highlight();
     height: 32px;
     border-radius: Theme.radius-sm;
-    background: root.selected ? Theme.bg-hover : transparent;
+    background: root.selected
+        ? (root.destructive ? Theme.menu-danger-hover : Theme.menu-hover)
+        : transparent;
     accessible-role: button;
     accessible-label: root.label;
     action-area := TouchArea {

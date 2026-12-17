@@ -381,7 +381,7 @@ fn wire_fixture_sessions(
     ui: &AppWindow,
     store: Rc<RefCell<ConfigStore>>,
     sessions: Rc<VecModel<SessionInfo>>,
-) {
+) -> Rc<WindowRegistry<slint::Weak<AppWindow>>> {
     let registry = Rc::new(WindowRegistry::default());
     let owner = ui.as_weak();
     let config = store.clone();
@@ -399,7 +399,7 @@ fn wire_fixture_sessions(
         ui,
         99,
         store,
-        registry,
+        registry.clone(),
         sessions,
         Default::default(),
         Default::default(),
@@ -422,6 +422,7 @@ fn wire_fixture_sessions(
         Default::default(),
         Rc::new(EditorWindow::new().unwrap()),
     );
+    registry
 }
 
 // Coordinates below are measured with the Windows UI font in a fixed-size fixture.
@@ -624,6 +625,98 @@ fn saved_secret_reveal_flows_through_the_real_app_window() {
             .unwrap();
         assert_eq!(decrypted, b"fixture-new-password");
         let _ = std::fs::remove_dir_all(dir);
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
+fn quick_command_manage_menu_highlights_the_hovered_action() {
+    std::thread::spawn(|| {
+        let (ui, window, _) = host();
+        ui.set_dark_mode(false);
+        let store = Rc::new(RefCell::new(crate::config::fixture_store(
+            std::env::temp_dir().join(format!("quick-manager-delete-{}.json", uuid::Uuid::new_v4())),
+            vec![],
+        )));
+        let command = crate::config::QuickCommand {
+            name: "Sample".into(),
+            command: "echo sample".into(),
+            group: "default".into(),
+            send_enter: true,
+        };
+        store.borrow_mut().set_quick_commands(vec![command.clone()]);
+        quick_commands::wire_delete_confirmation(&ui, store.clone());
+        let deleted = Rc::new(Cell::new(-1));
+        let calls = deleted.clone();
+        ui.on_delete_quick_command(move |index| calls.set(index));
+        ui.set_quick_commands(ModelRc::new(VecModel::from(vec![crate::ui::QuickCmd {
+            name: "Sample".into(),
+            command: "echo sample".into(),
+            command_preview: "echo sample".into(),
+            group: "default".into(),
+            orig_index: 0,
+            ..Default::default()
+        }])));
+        ui.set_quick_cmd_manage_open(true);
+        let render = || {
+            settle(&window);
+            let mut pixels = vec![slint::Rgb8Pixel::default(); 1000 * 850];
+            window.request_redraw();
+            window.draw_if_needed(|renderer| {
+                renderer.render(&mut pixels, 1000);
+            });
+            pixels
+        };
+        let page = render();
+        let x = 440;
+        // The command card has a 38px background distinct from the white panel.
+        // Locate it by its fill because font metrics change its y coordinate.
+        let y = (470..660)
+            .find(|&y| {
+                (y..y + 34).all(|row| {
+                    let pixel = page[row * 1000 + x];
+                    [pixel.r, pixel.g, pixel.b] == [245, 245, 247]
+                })
+            })
+            .expect("command card") + 12;
+        let position = slint::LogicalPosition::new(x as f32, y as f32);
+        let button = PointerEventButton::Right;
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        let idle = render();
+        let hover = |offset| {
+            window.dispatch_event(WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(x as f32 + 100., (y + offset) as f32),
+            });
+            render()
+        };
+        let edit_pixel = (y + 17) * 1000 + x + 120;
+        let delete_pixel = (y + 75) * 1000 + x + 120;
+        let edit = hover(17);
+        assert!(edit[edit_pixel].b.abs_diff(edit[edit_pixel].r) >= 24);
+        assert_eq!(edit[delete_pixel], idle[delete_pixel]);
+        let delete = hover(75);
+        assert_eq!(delete[edit_pixel], idle[edit_pixel]);
+        assert!(delete[delete_pixel].r > delete[delete_pixel].g + 24);
+
+        let position = slint::LogicalPosition::new(x as f32 + 100., (y + 75) as f32);
+        let button = PointerEventButton::Left;
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        settle(&window);
+        assert!(ui.get_quick_command_delete_open());
+        assert_eq!(ui.get_quick_command_delete_name(), "Sample");
+        assert_eq!(deleted.get(), -1);
+        // A different window replaced the record while confirmation was up.
+        store.borrow_mut().set_quick_commands(vec![crate::config::QuickCommand {
+            name: "Other command".into(),
+            ..command
+        }]);
+        ui.invoke_resolve_quick_command_delete(true);
+        assert_eq!(deleted.get(), -1);
+        assert!(!ui.get_quick_command_delete_open());
+        assert!(ui.get_quick_cmd_manage_open());
     })
     .join()
     .unwrap();
@@ -948,7 +1041,7 @@ fn quick_connect_scrollbars_reach_hidden_folders_and_sessions() {
 }
 
 #[test]
-fn quick_connect_context_connect_and_edit_use_the_clicked_session() {
+fn quick_connect_context_actions_use_the_clicked_session() {
     std::thread::spawn(|| {
         let (main, main_surface, windows) = host();
         let popup = QuickConnectWindow::new().unwrap();
@@ -959,6 +1052,7 @@ fn quick_connect_context_connect_and_edit_use_the_clicked_session() {
         let mut b = Session::new_empty();
         b.host = "second.example".into();
         b.name = "Second".into();
+        b.port = 2222;
         let store = Rc::new(RefCell::new(crate::config::fixture_store(
             path.clone(),
             vec![a.clone(), b.clone()],
@@ -980,9 +1074,20 @@ fn quick_connect_context_connect_and_edit_use_the_clicked_session() {
         let connected = Rc::new(RefCell::new(Vec::new()));
         let received = connected.clone();
         main.on_connect_session(move |id| received.borrow_mut().push(id.to_string()));
+        let copied = Rc::new(RefCell::new(Vec::new()));
+        let received = copied.clone();
+        main.on_copy_text(move |address| received.borrow_mut().push(address));
         popup.set_is_mac(false);
         settle(&surface);
         popup.invoke_choose(0);
+        click(&surface, PointerEventButton::Right, 250., 164.);
+        settle(&surface);
+        click(&surface, PointerEventButton::Left, 280., 278.);
+        settle(&surface);
+        assert_eq!(copied.borrow().as_slice(), &["second.example"]);
+        assert!(popup.window().is_visible());
+        assert!(connected.borrow().is_empty());
+
         click(&surface, PointerEventButton::Right, 250., 164.);
         settle(&surface);
         click(&surface, PointerEventButton::Left, 280., 182.);
@@ -1024,7 +1129,85 @@ fn quick_connect_context_connect_and_edit_use_the_clicked_session() {
                 assert_eq!(store.borrow().get(&a.id).unwrap().name, "First");
             }
         }
+
+        main.set_custom_titlebar(false);
+        main.set_sessions(ModelRc::new(VecModel::from(vec![SessionInfo {
+            id: b.id.clone().into(),
+            name: "Edited".into(),
+            host: "second.example".into(),
+            port: 2222,
+            group: "default".into(),
+            group_header: "default".into(),
+            ..Default::default()
+        }])));
+        main.set_dock_panels(ModelRc::new(VecModel::from(vec![crate::ui::PanelGeomInfo {
+            kind: "welcome".into(),
+            edge: "left".into(),
+            x: 0.,
+            y: 0.,
+            w: 285.,
+            h: 500.,
+        }])));
+        settle(&main_surface);
+        click(&main_surface, PointerEventButton::Right, 80., 200.);
+        settle(&main_surface);
+        click(&main_surface, PointerEventButton::Left, 105., 248.);
+        settle(&main_surface);
+        assert_eq!(copied.borrow().as_slice(), &["second.example", "second.example"]);
+        assert_eq!(connected.borrow().as_slice(), &[b.id.as_str()]);
         std::fs::remove_file(path).unwrap();
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
+fn quick_connect_refreshes_when_an_external_process_renames_a_session() {
+    std::thread::spawn(|| {
+        let (main, surface, _) = host();
+        let picker = QuickConnectWindow::new().unwrap();
+        let path = std::env::temp_dir().join(format!("quick-external-{}.json", uuid::Uuid::new_v4()));
+        let mut saved = Session::new_empty();
+        saved.name = "Original".into();
+        saved.host = "192.0.2.18".into();
+        saved.password = crate::config::Secret::new("synthetic-fixture");
+        let mut writer = crate::config::fixture_store(path.clone(), vec![saved.clone()]);
+        writer.save().unwrap();
+        let mut desktop = crate::config::fixture_store(path.clone(), vec![saved.clone()]);
+        *desktop.disk_snapshot.get_mut() = writer.disk_snapshot.borrow().clone();
+        let desktop = Rc::new(RefCell::new(desktop));
+        let sessions = Rc::new(VecModel::default());
+        sync_sessions_to_model(&desktop.borrow(), &sessions);
+        main.set_sessions(ModelRc::from(sessions.clone()));
+        let registry = wire_fixture_sessions(&main, desktop.clone(), sessions.clone());
+        quick_connect::wire(&main, &picker, desktop.clone(), sessions);
+        let _watcher = session_callbacks::watch_session_names(desktop.clone(), registry);
+        main.invoke_open_quick_connect();
+        picker.set_group("default".into());
+        picker.invoke_refresh();
+        assert_eq!(picker.get_rows().row_data(0).unwrap().name, "Original");
+
+        assert!(writer.rename_session(&saved.id, "Renamed externally").unwrap());
+        let main_row = || main.get_sessions().iter().find(|row| row.id == saved.id.as_str()).unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while main_row().name != "Renamed externally" && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            settle(&surface);
+        }
+        assert_eq!(main_row().name, "Renamed externally");
+        assert!(picker.window().is_visible());
+        let selected = picker.get_rows().row_data(picker.get_selected() as usize).unwrap();
+        assert_eq!(selected.id, saved.id.as_str());
+        assert_eq!(selected.name, "Renamed externally");
+        // The desktop adopted the revision too, so its next save can succeed.
+        desktop.borrow_mut().cache.download_dir = "/example/downloads".into();
+        desktop.borrow().save().unwrap();
+        let config: crate::config::ConfigFile =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(config.download_dir, "/example/downloads");
+        assert_eq!(config.sessions[0].name, "Renamed externally");
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_file(path.with_extension("json.lock")).unwrap();
     })
     .join()
     .unwrap();
@@ -1054,7 +1237,6 @@ fn quick_connect_f2_and_context_rename_saved_session() {
         let surface = windows.borrow()[1].clone();
         surface.set_size(slint::PhysicalSize::new(1000, 850));
         settle(&surface);
-        assert!(popup.get_rows().row_data(0).unwrap().flag.size().width > 0);
         key(&surface, Key::F2);
         settle(&surface);
         assert_eq!(popup.get_rename_id(), saved.id.as_str());

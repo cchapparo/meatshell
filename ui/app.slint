@@ -685,6 +685,10 @@ export component AppWindow inherits Window {
     callback add-quick-command(string /* name */, string /* command */, string /* group */, bool /* send-enter */);
     callback save-quick-command(int /* index */, string /* name */, string /* command */, string /* group */, bool /* send-enter */);
     callback delete-quick-command(int /* index */);
+    callback request-quick-command-delete(int /* index */);
+    callback resolve-quick-command-delete(bool /* confirmed */);
+    in property <bool> quick-command-delete-open: false;
+    in property <string> quick-command-delete-name;
     callback edit-quick-command(int /* index */);
     callback duplicate-quick-command(int /* index */);
     callback move-quick-command(int /* index */, string /* group */);
@@ -1222,6 +1226,7 @@ export component AppWindow inherits Window {
         root.cred-prompt-open ? ModalKind.credentials :
         root.hostkey-prompt-open ? ModalKind.host-key :
         root.confirm-delete-open ? ModalKind.delete-confirm :
+        root.quick-command-delete-open ? ModalKind.quick-command-delete :
         root.paste-confirm-open ? ModalKind.paste-confirm :
         root.qcg-open ? ModalKind.command-group :
         root.sftp-prompt-open ? ModalKind.sftp-prompt :
@@ -1835,6 +1840,7 @@ export component AppWindow inherits Window {
                     connect-session(id) => { root.connect-session(id); }
                     edit-session(id) => { root.edit-session(id); }
                     duplicate-session(id) => { root.duplicate-session(id); }
+                    copy-address(address) => { root.copy-text(address); }
                     move-session(id, group) => { root.move-session(id, group); }
                     reorder-session(id, dir) => { return root.reorder-session(id, dir); }
                     reorder-end => { root.reorder-session-end(); }
@@ -2304,7 +2310,7 @@ export component AppWindow inherits Window {
                         toggle-quick-group(g) => { root.toggle-quick-group(g); }
                         edit-quick-command(i) => { root.edit-quick-command(i); }
                         duplicate-quick-command(i) => { root.duplicate-quick-command(i); }
-                        delete-quick-command(i) => { root.delete-quick-command(i); }
+                        delete-quick-command(i) => { root.request-quick-command-delete(i); }
                         move-quick-command(i, g) => { root.move-quick-command(i, g); }
                         new-quick-group() => { root.qcg-orig = ""; root.qcg-name = ""; root.qcg-open = true; }
                         rename-quick-group(g) => { root.qcg-orig = g; root.qcg-name = g; root.qcg-open = true; }
@@ -2706,6 +2712,7 @@ export component AppWindow inherits Window {
                     connect-session(id) => { root.connect-session(id); }
                     edit-session(id) => { root.edit-session(id); }
                     duplicate-session(id) => { root.duplicate-session(id); }
+                    copy-address(address) => { root.copy-text(address); }
                     move-session(id, group) => { root.move-session(id, group); }
                     reorder-session(id, dir) => { return root.reorder-session(id, dir); }
                     reorder-end => { root.reorder-session-end(); }
@@ -3934,7 +3941,7 @@ export component AppWindow inherits Window {
                                             padding: 4px; spacing: 1px;
                                             Rectangle {
                                                 height: 30px; border-radius: Theme.radius-sm;
-                                                background: qeg-ta.has-hover ? Theme.bg-hover : transparent;
+                                                background: qeg-ta.has-hover ? Theme.menu-hover : transparent;
                                                 qeg-ta := TouchArea { mouse-cursor: pointer;
                                                     clicked => { root.qcg-orig = q.group; root.qcg-name = q.group; root.qcg-open = true; } }
                                                 HorizontalLayout { padding-left: 10px; spacing: 8px;
@@ -3943,7 +3950,7 @@ export component AppWindow inherits Window {
                                             }
                                             if q.orig-index == -1 : Rectangle {
                                                 height: 30px; border-radius: Theme.radius-sm;
-                                                background: qdg-ta.has-hover ? #cc333320 : transparent;
+                                                background: qdg-ta.has-hover ? Theme.menu-danger-hover : transparent;
                                                 qdg-ta := TouchArea { mouse-cursor: pointer; clicked => { root.delete-quick-group(q.group); } }
                                                 HorizontalLayout { padding-left: 10px; spacing: 8px;
                                                     Text { text: "\u{E872}"; font-family: "Material Icons"; color: #cc3333; font-size: Theme.fs-sm; vertical-alignment: center; }
@@ -3951,7 +3958,7 @@ export component AppWindow inherits Window {
                                             }
                                             Rectangle {
                                                 height: 30px; border-radius: Theme.radius-sm;
-                                                background: qng-ta.has-hover ? Theme.bg-hover : transparent;
+                                                background: qng-ta.has-hover ? Theme.menu-hover : transparent;
                                                 qng-ta := TouchArea { mouse-cursor: pointer; clicked => { root.qcg-orig = ""; root.qcg-name = ""; root.qcg-open = true; } }
                                                 HorizontalLayout { padding-left: 10px; spacing: 8px;
                                                     Text { text: "\u{E2CC}"; font-family: "Material Icons"; color: Theme.text-secondary; font-size: Theme.fs-sm; vertical-alignment: center; }
@@ -4038,7 +4045,7 @@ export component AppWindow inherits Window {
                                         background: del-ta.has-hover ? Theme.danger.with-alpha(0.18) : transparent;
                                         del-ta := TouchArea {
                                             mouse-cursor: pointer;
-                                            clicked => { root.delete-quick-command(q.orig-index); }
+                                            clicked => { root.request-quick-command-delete(q.orig-index); }
                                         }
                                         Text { text: "\u{E872}"; font-family: "Material Icons";
                                                color: Theme.danger; font-size: Theme.fs-md;
@@ -4055,20 +4062,20 @@ export component AppWindow inherits Window {
                                         qctx-vl := VerticalLayout {
                                             padding: 4px; spacing: 1px;
                                             Rectangle { height: 28px; border-radius: Theme.radius-sm;
-                                                background: qe-ta.has-hover ? Theme.bg-hover : transparent;
+                                                background: qe-ta.has-hover ? Theme.menu-hover : transparent;
                                                 qe-ta := TouchArea { mouse-cursor: pointer; clicked => { root.edit-quick-command(q.orig-index); } }
                                                 HorizontalLayout { padding-left: 10px; spacing: 8px;
                                                     Text { text: "\u{E3C9}"; font-family: "Material Icons"; color: Theme.text-secondary; font-size: Theme.fs-sm; vertical-alignment: center; }
                                                     Text { text: @tr("Edit"); color: Theme.text-primary; font-size: Theme.fs-md; vertical-alignment: center; horizontal-stretch: 1; } } }
                                             Rectangle { height: 28px; border-radius: Theme.radius-sm;
-                                                background: qd-ta.has-hover ? Theme.bg-hover : transparent;
+                                                background: qd-ta.has-hover ? Theme.menu-hover : transparent;
                                                 qd-ta := TouchArea { mouse-cursor: pointer; clicked => { root.duplicate-quick-command(q.orig-index); } }
                                                 HorizontalLayout { padding-left: 10px; spacing: 8px;
                                                     Text { text: "\u{E14D}"; font-family: "Material Icons"; color: Theme.text-secondary; font-size: Theme.fs-sm; vertical-alignment: center; }
                                                     Text { text: @tr("Duplicate"); color: Theme.text-primary; font-size: Theme.fs-md; vertical-alignment: center; horizontal-stretch: 1; } } }
                                             Rectangle { height: 28px; border-radius: Theme.radius-sm;
-                                                background: qx-ta.has-hover ? #cc333320 : transparent;
-                                                qx-ta := TouchArea { mouse-cursor: pointer; clicked => { root.delete-quick-command(q.orig-index); } }
+                                                background: qx-ta.has-hover ? Theme.menu-danger-hover : transparent;
+                                                qx-ta := TouchArea { mouse-cursor: pointer; clicked => { root.request-quick-command-delete(q.orig-index); } }
                                                 HorizontalLayout { padding-left: 10px; spacing: 8px;
                                                     Text { text: "\u{E872}"; font-family: "Material Icons"; color: #cc3333; font-size: Theme.fs-sm; vertical-alignment: center; }
                                                     Text { text: @tr("Delete"); color: #cc3333; font-size: Theme.fs-md; vertical-alignment: center; horizontal-stretch: 1; } } }
@@ -4077,7 +4084,7 @@ export component AppWindow inherits Window {
                                                 Text { text: "\u{E2C7}"; font-family: "Material Icons"; color: Theme.text-muted; font-size: Theme.fs-xs; vertical-alignment: center; }
                                                 Text { text: @tr("Move to"); color: Theme.text-muted; font-size: Theme.fs-xs; vertical-alignment: center; horizontal-stretch: 1; } }
                                             if q.group != "default" : Rectangle { height: 28px; border-radius: Theme.radius-sm;
-                                                background: qmd-ta.has-hover ? Theme.bg-hover : transparent;
+                                                background: qmd-ta.has-hover ? Theme.menu-hover : transparent;
                                                 qmd-ta := TouchArea { mouse-cursor: pointer; clicked => { root.move-quick-command(q.orig-index, "default"); } }
                                                 HorizontalLayout { padding-left: 10px; spacing: 8px;
                                                     Text { text: "\u{E2C7}"; font-family: "Material Icons"; color: Theme.text-secondary; font-size: Theme.fs-sm; vertical-alignment: center; }
@@ -4086,7 +4093,7 @@ export component AppWindow inherits Window {
                                                 visible: s.group-header != "" && s.group != "default" && s.group != q.group;
                                                 height: self.visible ? 28px : 0px;
                                                 border-radius: Theme.radius-sm;
-                                                background: qm-ta.has-hover ? Theme.bg-hover : transparent;
+                                                background: qm-ta.has-hover ? Theme.menu-hover : transparent;
                                                 qm-ta := TouchArea { mouse-cursor: pointer; clicked => { root.move-quick-command(q.orig-index, s.group); } }
                                                 HorizontalLayout { padding-left: 10px; spacing: 8px;
                                                     Text { text: "\u{E2C7}"; font-family: "Material Icons"; color: Theme.text-secondary; font-size: Theme.fs-sm; vertical-alignment: center; }
@@ -4868,6 +4875,20 @@ export component AppWindow inherits Window {
             root.confirm-delete-open = false;
         }
         cancel => { root.confirm-delete-batch = false; root.confirm-delete-open = false; }
+    }
+
+    ConfirmDialog {
+        width: parent.width;
+        height: parent.height;
+        is-open: root.quick-command-delete-open;
+        is-mac: root.is-mac;
+        covered: root.active-modal != ModalKind.quick-command-delete;
+        title: @tr("Confirm delete");
+        message: @tr("Delete this quick command?");
+        detail: root.quick-command-delete-name;
+        confirm-label: @tr("Delete");
+        confirm => { root.resolve-quick-command-delete(true); }
+        cancel => { root.resolve-quick-command-delete(false); }
     }
 
     // Multi-line paste can execute several shell commands at once. Keep the

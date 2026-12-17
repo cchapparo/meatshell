@@ -131,6 +131,7 @@ fn bottom_panel_controller_restores_selection_and_never_broadcasts() {
             vec![],
         )));
         wire_bottom_commands(&ui, store.clone());
+        wire_delete_confirmation(&ui, store.clone());
         let layout_store = store.clone();
         ui.on_dock_layout_changed(move || {
             let _ = layout_store.borrow().bottom_panel_tab();
@@ -218,6 +219,16 @@ fn bottom_panel_controller_restores_selection_and_never_broadcasts() {
             });
         }
         commands.push(docker);
+        let mut saved_commands = vec![crate::config::QuickCommand::default(); 28];
+        for item in &commands {
+            saved_commands[item.orig_index as usize] = crate::config::QuickCommand {
+                name: item.name.to_string(),
+                command: item.command.to_string(),
+                group: item.group.to_string(),
+                send_enter: item.send_enter,
+            };
+        }
+        store.borrow_mut().set_quick_commands(saved_commands);
         ui.set_quick_commands(ModelRc::new(VecModel::from(commands)));
         ui.invoke_refresh_bottom_commands();
         let copied = Rc::new(RefCell::new(Vec::new()));
@@ -308,13 +319,24 @@ fn bottom_panel_controller_restores_selection_and_never_broadcasts() {
         let count = ran.borrow().len();
         // All management actions stay separate from execution.
         right_click(20.0, 611.0);
-        settle();
+        let opened = settle();
+        window.dispatch_event(WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(70.0, 663.0),
+        });
+        let hovered = settle();
+        let edit_pixel = 631 * 1200 + 164;
+        let copy_pixel = 663 * 1200 + 164;
+        assert_eq!(opened[edit_pixel], hovered[copy_pixel]);
+        assert_eq!(opened[copy_pixel], hovered[edit_pixel]);
+        assert!(
+            hovered[copy_pixel].b.abs_diff(hovered[copy_pixel].r) >= 24,
+            "hover needs a visible accent tint"
+        );
         if let Ok(path) = std::env::var("MEATSHELL_COMMAND_CONTEXT_SCREENSHOT") {
-            let pixels = settle();
-            let raw: Vec<u8> = pixels.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
+            let raw: Vec<u8> = hovered.iter().flat_map(|p| [p.r, p.g, p.b]).collect();
             image::save_buffer(path, &raw, 1200, 800, image::ColorType::Rgb8).unwrap();
         }
-        click(70.0, 663.0);
+        key(Key::Return.into());
         settle();
         assert_eq!(
             copied.borrow().last().unwrap(),
@@ -327,6 +349,21 @@ fn bottom_panel_controller_restores_selection_and_never_broadcasts() {
         right_click(20.0, 611.0);
         settle();
         click(70.0, 695.0);
+        settle();
+        assert!(ui.get_quick_command_delete_open());
+        assert_eq!(ui.get_quick_command_delete_name(), "流媒体解锁检查");
+        key(Key::Return.into());
+        assert_eq!(removed.get(), -1);
+        key(Key::Escape.into());
+        settle();
+        assert!(!ui.get_quick_command_delete_open());
+        assert_eq!(removed.get(), -1);
+        right_click(20.0, 611.0);
+        settle();
+        click(70.0, 695.0);
+        assert!(ui.get_quick_command_delete_open());
+        ui.invoke_resolve_quick_command_delete(true);
+        settle();
         assert_eq!(removed.get(), 4);
         assert_eq!(ran.borrow().len(), count);
         edited.set(-1);
@@ -368,6 +405,10 @@ fn bottom_panel_controller_restores_selection_and_never_broadcasts() {
         key(Key::DownArrow.into());
         key(Key::DownArrow.into());
         key(Key::Return.into());
+        assert_eq!(removed.get(), 4);
+        assert_eq!(ui.get_quick_command_delete_name(), "软件源更新");
+        ui.invoke_resolve_quick_command_delete(true);
+        settle();
         assert_eq!(removed.get(), 9);
         right_click(30.0, 611.0);
         settle();

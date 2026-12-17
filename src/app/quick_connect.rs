@@ -272,6 +272,14 @@ pub(super) fn wire(
         };
         match action.as_str() {
             "connect" => p.invoke_open_session(id),
+            "copy-address" => {
+                if let Some(row) = p.get_rows().iter().find(|row| {
+                    row.id == id && !row.builtin && row.serial_detail.is_empty()
+                        && !row.host.is_empty()
+                }) {
+                    main.invoke_copy_text(row.host);
+                }
+            }
             "duplicate" => main.invoke_duplicate_session(id),
             "delete" => main.invoke_remove_session(id),
             "move" => main.invoke_move_session(id, group),

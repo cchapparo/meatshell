@@ -277,6 +277,8 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(response["result"]["tools"].as_array().unwrap().len(), 8);
+        let tools = response["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 9);
+        assert!(tools.iter().any(|tool| tool["name"] == "rename_session"));
     }
 }

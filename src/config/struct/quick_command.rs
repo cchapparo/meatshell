@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 /// A saved quick command (#55): a named snippet the user clicks to send to the
 /// active terminal.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct QuickCommand {
     pub name: String,
     pub command: String,

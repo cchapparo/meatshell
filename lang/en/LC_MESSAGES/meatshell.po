@@ -306,6 +306,12 @@ msgstr "Free/Total"
 msgid "Copy"
 msgstr "Copy"
 
+msgid "Copy address"
+msgstr "Copy address"
+
+msgid "Fill command input"
+msgstr "Fill command input"
+
 msgid "Paste"
 msgstr "Paste"
 
@@ -509,6 +515,9 @@ msgstr "Software"
 
 msgid "Confirm delete"
 msgstr "Confirm delete"
+
+msgid "Delete this quick command?"
+msgstr "Delete this quick command?"
 
 msgid "Delete this item? This cannot be undone."
 msgstr "Delete this item? This cannot be undone."

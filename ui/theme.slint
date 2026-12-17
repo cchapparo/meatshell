@@ -116,6 +116,10 @@ export global Theme {
     // wallpaper transparency selected for ordinary application panels (#287).
     out property <brush> popup-bg: base-bg-panel;
     out property <brush> popup-bg-alt: base-bg-panel-alt;
+    // Menus need a distinct hover fill even when their parent panel is frosted.
+    out property <brush> menu-hover: base-bg-panel.mix(
+        root.immersive-active ? root.wp-accent : root.p.accent, 0.76);
+    out property <brush> menu-danger-hover: base-bg-panel.mix(root.danger-color, 0.80);
 
     // Active terminal tab: with wallpaper, pull from the image's average colour
     // so the strip feels immersed; without wallpaper, make the active tab one
@@ -144,7 +148,8 @@ export global Theme {
 
     out property <brush> success: dark ? #4ec9b0 : #34c759;
     out property <brush> warning: dark ? #e2a84a : #ff9f0a;
-    out property <brush> danger:  dark ? #e25c5c : #ff3b30;
+    property <color> danger-color: dark ? #e25c5c : #ff3b30;
+    out property <brush> danger: danger-color;
 
     // Terminal uses its own background so it stays readable regardless of
     // what the shell / remote app outputs via ANSI colour codes. With a

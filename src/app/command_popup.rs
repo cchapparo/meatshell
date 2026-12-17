@@ -208,11 +208,11 @@ pub(super) fn wire(window: &AppWindow) {
                 .and_then(|i| w.get_command_popup_rows().row_data(i))
             {
                 if row.quick_index >= 0 {
-                    w.invoke_delete_quick_command(row.quick_index);
+                    w.invoke_request_quick_command_delete(row.quick_index);
                 } else {
                     w.invoke_delete_history_cmd(row.command);
+                    refresh(&w);
                 }
-                refresh(&w);
             }
         }
     });

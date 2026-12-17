@@ -399,7 +399,11 @@ export component AppMenuItem inherits Rectangle {
     accessible-label: root.label;
     action-area := TouchArea {
         enabled: root.available; mouse-cursor: pointer;
-        moved => { root.highlight(); }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.move && self.has-hover {
+                root.highlight();
+            }
+        }
         clicked => { root.activate(); }
     }
     HorizontalLayout {

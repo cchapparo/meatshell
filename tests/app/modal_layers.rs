@@ -999,7 +999,11 @@ fn quick_connect_context_connect_and_edit_use_the_clicked_session() {
             click(&surface, PointerEventButton::Right, 250., row_y);
             settle(&surface);
             assert!(!main.get_dialog_open());
-            click(&surface, PointerEventButton::Left, 280., row_y + 50.);
+            surface.dispatch_event(WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(280., row_y + 50.),
+            });
+            settle(&surface);
+            key(&surface, Key::Return);
             settle(&main_surface);
             assert!(main.get_dialog_open(), "Edit must open the session form");
             assert_eq!(main.get_dialog_id(), b.id.as_str());

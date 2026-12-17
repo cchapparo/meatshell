@@ -78,6 +78,10 @@ pub(crate) struct TabStatus {
     pub(crate) sys: SystemDetails,
 }
 
+impl TabStatus {
+    pub(crate) const DISCONNECTING: u8 = 3;
+}
+
 pub(crate) type TabStatuses = Arc<Mutex<HashMap<String, TabStatus>>>;
 pub(crate) type LocalSnap = Arc<Mutex<SystemSnapshot>>;
 pub(crate) type NetHist = Arc<Mutex<Vec<NetworkSample>>>;

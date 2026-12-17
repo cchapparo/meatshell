@@ -1,5 +1,7 @@
 import { Theme } from "theme.slint";
-import { IconButton, SessionIcon } from "widgets.slint";
+import { ContextMenuItem, ContextMenuSeparator, IconButton, SessionIcon } from "widgets.slint";
+
+export enum SshTabState { none, connecting, connected, disconnecting, disconnected }
 
 export struct TabInfo {
     id: string,
@@ -8,6 +10,7 @@ export struct TabInfo {
     kind: string,   // "welcome" | "terminal" | "editor" (#494)
     // terminal: session connected. editor: no unsaved edits.
     connected: bool,
+    ssh_state: SshTabState,
     // terminal: a local shell, which can save the ssh it runs (#501).
     local: bool,
 }
@@ -214,32 +217,6 @@ component LaunchMenuHeading inherits HorizontalLayout {
     }
 }
 
-// --- Tab context-menu item -------------------------------------------------
-component TabMenuItem inherits Rectangle {
-    in property <string> label;
-    in property <bool> enabled: true;
-    callback clicked();
-    height: 28px;
-    border-radius: Theme.radius-sm;
-    background: enabled && ta.has-hover ? Theme.bg-hover : transparent;
-    HorizontalLayout {
-        padding-left: 10px;
-        padding-right: 10px;
-        Text {
-            text: label;
-            color: enabled ? Theme.text-primary : Theme.text-muted;
-            font-size: Theme.fs-sm;
-            vertical-alignment: center;
-            horizontal-stretch: 1;
-        }
-    }
-    ta := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
 // --- TabBar ----------------------------------------------------------------
 export component TabBar inherits Rectangle {
     in property <[TabInfo]> tabs;
@@ -265,6 +242,8 @@ export component TabBar inherits Rectangle {
 
     callback tab-selected(string);
     callback tab-closed(string);
+    callback tab-reconnect(string);
+    callback tab-disconnect(string);
     callback new-tab();
     callback launch(string /* session id */);
     // "Customize…" in the launch menu: open Settings → AI agents (#427).
@@ -299,8 +278,9 @@ export component TabBar inherits Rectangle {
     property <length> menu-x;
     property <length> menu-y;
     property <string> menu-target;
-    property <string> menu-target-kind;
-    property <bool> menu-target-local;
+    property <int> menu-index: -1;
+    property <TabInfo> menu-tab: root.tabs[root.menu-index];
+    property <bool> menu-target-present: root.menu-tab.id == root.menu-target && root.menu-target != "";
 
     height: 36px;
     background: Theme.bg-panel-alt;
@@ -519,8 +499,7 @@ export component TabBar inherits Rectangle {
                         duplicated => { root.tab-duplicate(tab.id); }
                         context-requested(ax, ay) => {
                             root.menu-target = tab.id;
-                            root.menu-target-kind = tab.kind;
-                            root.menu-target-local = tab.local;
+                            root.menu-index = i;
                             root.menu-x = ax - root.absolute-position.x;
                             root.menu-y = ay - root.absolute-position.y;
                             tab-menu.show();
@@ -650,9 +629,10 @@ export component TabBar inherits Rectangle {
     }
 
     tab-menu := PopupWindow {
+        close-policy: close-on-click-outside;
         x: root.menu-x;
         y: root.menu-y;
-        width: 160px;
+        width: 176px * Theme.ui-scale;
         height: tab-menu-list.preferred-height;
         Rectangle {
             background: Theme.popup-bg;
@@ -663,45 +643,55 @@ export component TabBar inherits Rectangle {
             drop-shadow-color: #00000060;
             tab-menu-list := VerticalLayout {
                 padding: 4px;
-                spacing: 1px;
-                TabMenuItem {
-                    label: @tr("Duplicate connection");
-                    enabled: root.menu-target-kind == "terminal";
-                    clicked => { root.tab-duplicate(root.menu-target); }
+                if root.menu-tab.ssh-state != SshTabState.none : ContextMenuItem {
+                    label: @tr("Connect");
+                    available: root.menu-target-present && root.menu-tab.ssh-state == SshTabState.disconnected;
+                    activate => { root.tab-reconnect(root.menu-target); tab-menu.close(); }
                 }
-                TabMenuItem {
+                if root.menu-tab.ssh-state != SshTabState.none : ContextMenuItem {
+                    label: @tr("Disconnect");
+                    available: root.menu-target-present && root.menu-tab.ssh-state == SshTabState.connected;
+                    activate => { root.tab-disconnect(root.menu-target); tab-menu.close(); }
+                }
+                if root.menu-tab.ssh-state != SshTabState.none : ContextMenuSeparator {}
+                ContextMenuItem {
+                    label: @tr("Duplicate connection");
+                    available: root.menu-target-present && root.menu-tab.kind == "terminal";
+                    activate => { tab-menu.close(); root.tab-duplicate(root.menu-target); }
+                }
+                ContextMenuItem {
                     label: @tr("Rename");
-                    enabled: root.menu-target-kind == "terminal";
-                    clicked => { root.tab-rename-request(root.menu-target); }
+                    available: root.menu-target-present && root.menu-tab.kind == "terminal";
+                    activate => { tab-menu.close(); root.tab-rename-request(root.menu-target); }
                 }
                 // Turn an `ssh user@host` typed in a local shell into a saved
                 // session (#501).
-                TabMenuItem {
+                ContextMenuItem {
                     label: @tr("Add to session list");
-                    enabled: root.menu-target-kind == "terminal" && root.menu-target-local;
-                    clicked => { root.tab-save-session(root.menu-target); }
+                    available: root.menu-target-present && root.menu-tab.kind == "terminal" && root.menu-tab.local;
+                    activate => { tab-menu.close(); root.tab-save-session(root.menu-target); }
                 }
-                Rectangle { height: 1px; background: Theme.border-subtle; }
-                TabMenuItem {
+                ContextMenuSeparator {}
+                ContextMenuItem {
                     label: @tr("Split right");
-                    enabled: root.tabs.length > 1;
-                    clicked => { root.tab-split(root.menu-target, "right"); }
+                    available: root.menu-target-present && root.tabs.length > 1;
+                    activate => { tab-menu.close(); root.tab-split(root.menu-target, "right"); }
                 }
-                TabMenuItem {
+                ContextMenuItem {
                     label: @tr("Split down");
-                    enabled: root.tabs.length > 1;
-                    clicked => { root.tab-split(root.menu-target, "down"); }
+                    available: root.menu-target-present && root.tabs.length > 1;
+                    activate => { tab-menu.close(); root.tab-split(root.menu-target, "down"); }
                 }
-                TabMenuItem {
+                ContextMenuItem {
                     label: @tr("Merge panes");
-                    enabled: root.can-merge-pane;
-                    clicked => { root.merge-pane(); }
+                    available: root.can-merge-pane;
+                    activate => { tab-menu.close(); root.merge-pane(); }
                 }
-                Rectangle { height: 1px; background: Theme.border-subtle; }
-                TabMenuItem {
-                    label: @tr("Close tab");
-                    enabled: root.menu-target != "welcome";
-                    clicked => { root.tab-closed(root.menu-target); }
+                ContextMenuSeparator {}
+                ContextMenuItem {
+                    label: root.menu-tab.ssh-state != SshTabState.none ? @tr("Close") : @tr("Close tab");
+                    available: root.menu-target-present && root.menu-target != "welcome";
+                    activate => { tab-menu.close(); root.tab-closed(root.menu-target); }
                 }
             }
         }

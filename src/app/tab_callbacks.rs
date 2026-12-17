@@ -13,6 +13,7 @@ pub(super) fn wire_tab_callbacks(
     handles: Rc<RefCell<HashMap<String, SessionHandle>>>,
     bufs: TermBuffers,
     render_gates: RenderGates,
+    tab_statuses: TabStatuses,
     sftp_handles: SftpHandles,
     sftp_last_cwd: SftpLastCwd,
     tab_titles: Rc<RefCell<HashMap<String, String>>>,
@@ -151,10 +152,21 @@ pub(super) fn wire_tab_callbacks(
             }
 
             tab_titles.borrow_mut().remove(&id);
+            tab_statuses.lock().unwrap().remove(&id);
             if let Some(handle) = handles.borrow_mut().remove(&id) {
-                handle.close();
+                if tabs_model.iter().any(|tab| {
+                    tab.id.as_str() == id && tab.ssh_state == SshTabState::Connecting
+                }) {
+                    // A transport waiting for authentication hasn't reached
+                    // the loop that receives a Close command.
+                    handle.join.abort();
+                } else {
+                    handle.close();
+                }
             }
-            if let Some(sftp) = sftp_handles.lock().unwrap().remove(&id) {
+            if let Some(route) = tab_routes.lock().unwrap().remove(&id) {
+                route.lock().unwrap().stop_sftp(&id);
+            } else if let Some(sftp) = sftp_handles.lock().unwrap().remove(&id) {
                 sftp.close();
             }
             sftp_last_cwd.lock().unwrap().remove(&id);
@@ -162,9 +174,6 @@ pub(super) fn wire_tab_callbacks(
                 gate.close();
             }
             bufs.lock().unwrap().remove(&id);
-            if let Ok(mut routes) = tab_routes.lock() {
-                routes.remove(&id);
-            }
 
             // Remove from tabs + terminals models.
             let mut idx = None;

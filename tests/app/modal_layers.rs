@@ -792,6 +792,66 @@ fn quick_command_editor_drag_resizes_the_field() {
 }
 
 #[test]
+fn quick_connect_searches_ip_addresses_across_groups_and_main_window_filter() {
+    std::thread::spawn(|| {
+        let (main, _, windows) = host();
+        let picker = QuickConnectWindow::new().unwrap();
+        let path = std::env::temp_dir().join(format!("quick-ip-search-{}.json", uuid::Uuid::new_v4()));
+        let mut ipv4 = Session::new_empty();
+        ipv4.name = "Web server".into();
+        ipv4.host = "192.0.2.18".into();
+        ipv4.port = 2222;
+        ipv4.user = "root".into();
+        ipv4.group = "Web".into();
+        let mut ipv6 = Session::new_empty();
+        ipv6.name = "IPv6 server".into();
+        ipv6.host = "2001:db8::4".into();
+        ipv6.port = 22;
+        ipv6.group = "Lab".into();
+        let store = Rc::new(RefCell::new(crate::config::fixture_store(
+            path.clone(),
+            vec![ipv4.clone(), ipv6.clone()],
+        )));
+        let sessions = Rc::new(VecModel::default());
+        main.set_sessions(ModelRc::from(sessions.clone()));
+        wire_fixture_sessions(&main, store.clone(), sessions.clone());
+        quick_connect::wire(&main, &picker, store, sessions.clone());
+        main.invoke_host_search_changed("IPv6 server".into());
+        assert!(sessions.iter().all(|row| row.id != ipv4.id.as_str()));
+        main.invoke_open_quick_connect();
+        let surface = windows.borrow()[1].clone();
+        surface.set_size(slint::PhysicalSize::new(1000, 850));
+        picker.set_group("Lab".into());
+        picker.invoke_refresh();
+        settle(&surface);
+        for ch in ["1", "9", "2", ".", "0", ".", "2"] {
+            key(&surface, ch);
+        }
+        assert_eq!(picker.get_query(), "192.0.2");
+        assert_eq!(picker.get_rows().row_count(), 1);
+        assert_eq!(picker.get_rows().row_data(0).unwrap().id, ipv4.id.as_str());
+
+        for (query, expected) in [
+            ("192.0.2.18", ipv4.id.as_str()),
+            ("192.0.2.18:2222", ipv4.id.as_str()),
+            (" root@192.0.2.18:2222 ", ipv4.id.as_str()),
+            ("2001:DB8::4", ipv6.id.as_str()),
+            ("[2001:0db8:0:0:0:0:0:4]:22", ipv6.id.as_str()),
+        ] {
+            picker.set_query(query.into());
+            picker.invoke_refresh();
+            assert_eq!(picker.get_rows().row_count(), 1, "{query}");
+            assert_eq!(picker.get_rows().row_data(0).unwrap().id, expected, "{query}");
+        }
+        picker.set_query("192.0.2.18:22".into());
+        picker.invoke_refresh();
+        assert_eq!(picker.get_rows().row_count(), 0);
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
 fn quick_connect_select_search_activate_and_restore() {
     std::thread::spawn(|| {
         let (main, main_surface, windows) = host();
@@ -1035,6 +1095,117 @@ fn quick_connect_scrollbars_reach_hidden_folders_and_sessions() {
         popup.on_close_window(move || result.set(true));
         click(972., 17.);
         assert!(closed.get());
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
+fn background_ssh_tab_menu_uses_the_clicked_tab_and_its_live_connection_state() {
+    std::thread::spawn(|| {
+        let (ui, surface, _) = host();
+        ui.set_dock_central_w(1000.);
+        ui.set_dock_central_h(800.);
+        let tab = |id: &str| TabInfo {
+            id: id.into(),
+            title: id.into(),
+            title_len: id.len() as i32,
+            kind: "terminal".into(),
+            ssh_state: SshTabState::Connected,
+            connected: true,
+            ..Default::default()
+        };
+        let first = tab("current");
+        let second = tab("background");
+        ui.set_tabs(ModelRc::new(VecModel::from(vec![
+            first.clone(),
+            second.clone(),
+        ])));
+        ui.set_active_tab_id(first.id.clone());
+        let pane = |tab: TabInfo, id, x| PaneInfo {
+            id,
+            x,
+            w: 470.,
+            h: 700.,
+            focused: id == 0,
+            active_id: tab.id.clone(),
+            tabs: ModelRc::new(VecModel::from(vec![tab])),
+            ..Default::default()
+        };
+        ui.set_panes(ModelRc::new(VecModel::from(vec![
+            pane(first, 0, 0.),
+            pane(second, 1, 475.),
+        ])));
+
+        let actions = Rc::new(RefCell::new(Vec::new()));
+        let calls = actions.clone();
+        ui.on_tab_reconnect(move |id| calls.borrow_mut().push(("connect", id)));
+        let calls = actions.clone();
+        ui.on_tab_disconnect(move |id| calls.borrow_mut().push(("disconnect", id)));
+        let calls = actions.clone();
+        ui.on_pane_tab_closed(move |pane, id| {
+            assert_eq!(pane, 1);
+            calls.borrow_mut().push(("close", id));
+        });
+        settle(&surface);
+        let x = ui.get_content_origin_x() + 528.;
+        let y = ui.get_content_origin_y() + 16.;
+        let click = |button, position| {
+            surface.dispatch_event(WindowEvent::PointerMoved { position });
+            surface.dispatch_event(WindowEvent::PointerPressed { position, button });
+            surface.dispatch_event(WindowEvent::PointerReleased { position, button });
+            settle(&surface);
+        };
+        let open = || {
+            click(
+                PointerEventButton::Left,
+                slint::LogicalPosition::new(x + 190., y + 320.),
+            );
+            click(PointerEventButton::Right, slint::LogicalPosition::new(x, y));
+        };
+        let choose = |dy| {
+            click(
+                PointerEventButton::Left,
+                slint::LogicalPosition::new(x + 25., y + dy),
+            )
+        };
+        let set_state = |state| update_tab_row(&ui, "background", |tab| tab.ssh_state = state);
+
+        for state in [SshTabState::Connecting, SshTabState::Disconnecting] {
+            set_state(state);
+            open();
+            choose(16.);
+            open();
+            choose(46.);
+            assert!(actions.borrow().is_empty());
+        }
+        set_state(SshTabState::Connected);
+        open();
+        choose(16.);
+        assert!(actions.borrow().is_empty());
+        open();
+        choose(46.);
+        assert_eq!(
+            actions.borrow().as_slice(),
+            &[("disconnect", "background".into())]
+        );
+        open();
+        set_state(SshTabState::Disconnected);
+        settle(&surface);
+        choose(16.);
+        open();
+        choose(46.);
+        open();
+        choose(245.);
+        assert_eq!(
+            actions.borrow().as_slice(),
+            &[
+                ("disconnect", "background".into()),
+                ("connect", "background".into()),
+                ("close", "background".into()),
+            ]
+        );
+        assert_eq!(ui.get_active_tab_id(), "current");
     })
     .join()
     .unwrap();

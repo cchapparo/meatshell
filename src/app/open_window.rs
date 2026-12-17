@@ -636,6 +636,7 @@ pub(super) fn open_window(
         handles.clone(),
         bufs.clone(),
         render_gates.clone(),
+        tab_statuses.clone(),
         sftp_handles.clone(),
         sftp_last_cwd.clone(),
         tab_titles.clone(),

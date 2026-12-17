@@ -12,13 +12,16 @@ pub(super) fn apply_session_event_to_window(
     local: &LocalSnap,
     local_net_hist: &NetHist,
 ) {
-    let tabs_rc = win.get_tabs();
+    if matches!(
+        &event,
+        SessionEvent::HostKeyPrompt { .. }
+            | SessionEvent::CredentialPrompt { .. }
+            | SessionEvent::MfaPrompt { .. }
+    ) && !win.get_tabs().iter().any(|tab| tab.id.as_str() == tab_id)
+    {
+        return;
+    }
     let terminals_rc = win.get_terminals();
-    // `ModelRc::as_any` lets us downcast to the concrete `VecModel<T>`.
-    let tabs = tabs_rc
-        .as_any()
-        .downcast_ref::<VecModel<TabInfo>>()
-        .expect("tabs model must be a VecModel");
     let terminals = terminals_rc
         .as_any()
         .downcast_ref::<VecModel<TerminalState>>()
@@ -35,42 +38,6 @@ pub(super) fn apply_session_event_to_window(
             }
         }
     };
-    let update_tab = |mutator: &dyn Fn(&mut TabInfo)| {
-        for i in 0..tabs.row_count() {
-            if let Some(mut row) = tabs.row_data(i) {
-                if row.id.as_str() == tab_id {
-                    mutator(&mut row);
-                    tabs.set_row_data(i, row);
-                    break;
-                }
-            }
-        }
-        // The per-pane tab strips (v0.5 split panes) render snapshots copied from
-        // `tabs_model`, so they don't track this change on their own — propagate
-        // it into each pane's tab sub-model too (e.g. so the connected dot turns
-        // green without needing a tab switch).
-        let panes = win.get_panes();
-        if let Some(pm) = panes.as_any().downcast_ref::<VecModel<PaneInfo>>() {
-            for pi in 0..pm.row_count() {
-                let Some(pane) = pm.row_data(pi) else {
-                    continue;
-                };
-                let Some(tm) = pane.tabs.as_any().downcast_ref::<VecModel<TabInfo>>() else {
-                    continue;
-                };
-                for ti in 0..tm.row_count() {
-                    if let Some(mut row) = tm.row_data(ti) {
-                        if row.id.as_str() == tab_id {
-                            mutator(&mut row);
-                            tm.set_row_data(ti, row);
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-    };
-
     // Use the transport's snapshot, so changing settings cannot relabel an
     // already-connected tab. Every status phase keeps the same proxy detail.
     let connection_status = |status: &str| {
@@ -92,6 +59,14 @@ pub(super) fn apply_session_event_to_window(
             }
         }
         SessionEvent::Status(status) => {
+            if statuses
+                .lock()
+                .unwrap()
+                .get(tab_id)
+                .is_some_and(|st| st.state == TabStatus::DISCONNECTING)
+            {
+                return;
+            }
             let status = connection_status(&status);
             update_terminal(&|t| t.status = status.clone().into());
         }
@@ -102,12 +77,20 @@ pub(super) fn apply_session_event_to_window(
             request_tab_render_from_ui(win.as_weak(), tab_id, bufs, gates);
         }
         SessionEvent::Connected => {
-            update_tab(&|t| t.connected = true);
-            let status = connection_status(crate::i18n::t("已连接", "Connected"));
-            update_terminal(&|t| t.status = status.clone().into());
             if let Some(st) = statuses.lock().unwrap().get_mut(tab_id) {
+                if st.state == TabStatus::DISCONNECTING {
+                    return;
+                }
                 st.state = 1;
             }
+            update_tab_row(win, tab_id, |tab| {
+                tab.connected = true;
+                if tab.ssh_state != SshTabState::None {
+                    tab.ssh_state = SshTabState::Connected;
+                }
+            });
+            let status = connection_status(crate::i18n::t("已连接", "Connected"));
+            update_terminal(&|t| t.status = status.clone().into());
             if win.get_active_tab_id().as_str() == tab_id
                 && (sidebar_updates_visible(win) || win.get_system_info_window_open())
             {
@@ -115,11 +98,8 @@ pub(super) fn apply_session_event_to_window(
             }
         }
         SessionEvent::Closed(reason) => {
-            // A disconnected tab remains open for Enter-to-reconnect, but it
-            // must not retain the old firehose scrollback while idle. Keep the
-            // tab, its status, and the currently visible screen; only release
-            // the raw replay stream and deep history, then append the
-            // reconnect hint below onto what was already on screen (#451).
+            // Preserve this terminal's screen and scrollback for inspection
+            // and append the Enter-to-reconnect hint.
             if let Some(h) = crate::app::term_buf(bufs, tab_id) {
                 let mut b = h.lock().unwrap();
                 if let Some(log) = b.session_log.as_mut() {
@@ -146,11 +126,26 @@ pub(super) fn apply_session_event_to_window(
                 local,
                 local_net_hist,
             );
-            update_tab(&|t| t.connected = false);
+            let is_ssh = win.get_tabs().iter().any(|tab| {
+                tab.id.as_str() == tab_id && tab.ssh_state != SshTabState::None
+            });
+            update_tab_row(win, tab_id, |tab| {
+                tab.connected = false;
+                if is_ssh {
+                    tab.ssh_state = SshTabState::Disconnected;
+                }
+            });
             let status = connection_status(&format!(
                 "{} — {reason}", crate::i18n::t("已断开", "Disconnected"),
             ));
-            update_terminal(&|t| t.status = status.clone().into());
+            update_terminal(&|t| {
+                t.status = status.clone().into();
+                if is_ssh {
+                    t.sftp_status = crate::i18n::t("SFTP 已断开", "SFTP disconnected").into();
+                    t.sftp_loading = false;
+                    t.tunnels = ModelRc::default();
+                }
+            });
             if let Some(st) = statuses.lock().unwrap().get_mut(tab_id) {
                 st.state = 2;
             }
@@ -192,7 +187,7 @@ pub(super) fn apply_session_event_to_window(
                     st.sys = sys;
                 }
                 // A sample means the channel is alive → treat as connected.
-                if st.state != 1 {
+                if st.state == 0 {
                     st.state = 1;
                 }
                 // Preserve both directions from the selected interface together.

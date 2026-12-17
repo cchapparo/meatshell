@@ -1404,6 +1404,11 @@ pub(super) fn wire_session_callbacks(
                 title: tab_title.into(),
                 kind: "terminal".into(),
                 connected: false,
+                ssh_state: if session.kind == SessionKind::Ssh {
+                    SshTabState::Connecting
+                } else {
+                    SshTabState::None
+                },
                 // Local shells offer "Add to session list" (#501).
                 local: session.kind == SessionKind::Local,
             });

@@ -23,6 +23,135 @@ pub(super) fn should_start_sftp(session: &Session) -> bool {
     session.kind == SessionKind::Ssh
 }
 
+/// Start a new transport in the existing tab. Enter uses the same path for
+/// SSH and other terminal types; the tab menu only exposes it for SSH.
+pub(super) fn reconnect_session_tab(ctx: &ConnectCtx, tab_id: &str, ssh_only: bool) -> bool {
+    let Some(win) = ctx.weak.upgrade() else {
+        return false;
+    };
+    let Some(tab) = win.get_tabs().iter().find(|tab| tab.id.as_str() == tab_id) else {
+        return false;
+    };
+    if ssh_only && tab.ssh_state != SshTabState::Disconnected {
+        return false;
+    }
+    let session_id = ctx
+        .tab_statuses
+        .lock()
+        .unwrap()
+        .get(tab_id)
+        .filter(|status| status.state == 2)
+        .map(|status| status.session_id.clone());
+    let Some(session_id) = session_id else {
+        return false;
+    };
+    let Some(session) = ctx.store.borrow().get(&session_id).cloned() else {
+        return true;
+    };
+    if session.kind == SessionKind::Rdp || (ssh_only && session.kind != SessionKind::Ssh) {
+        return true;
+    }
+
+    ctx.handles.borrow_mut().remove(tab_id);
+    if let Some(sftp) = ctx.sftp_handles.lock().unwrap().remove(tab_id) {
+        sftp.close();
+    }
+    // Archive the visible screen before giving the new shell its own parser.
+    with_term_buf(&ctx.bufs, tab_id, |buffer| {
+        if buffer.parser.screen().alternate_screen() {
+            buffer.ingest(b"\x1b[?1049l");
+        }
+        let screen = buffer.parser.screen();
+        let (rows, cols) = screen.size();
+        let cursor_row = screen.cursor_position().0;
+        buffer.history.extend((0..cursor_row).map(|row| {
+            crate::terminal::HistLine::from(&crate::terminal::build_row(screen, row, cols))
+        }));
+        let excess = buffer
+            .history
+            .len()
+            .saturating_sub(crate::terminal::MAX_HISTORY);
+        buffer.history.drain(..excess);
+        buffer.view_offset = 0;
+        buffer.prev.clear();
+        buffer.displayed_text.clear();
+        buffer.csi_state = CsiState::Normal;
+        buffer.csi_pending.clear();
+        buffer.charset = crate::terminal::CharsetTracker::default();
+        buffer.mouse_tracked = false;
+        buffer.parser = vt100::Parser::new(rows, cols, 5000);
+        if let Some(log) = buffer.session_log.as_mut() {
+            log.note("reconnecting");
+        }
+    });
+    if let Some(status) = ctx.tab_statuses.lock().unwrap().get_mut(tab_id) {
+        status.state = 0;
+    }
+    ctx.sftp_last_cwd.lock().unwrap().remove(tab_id);
+    let ssh = session.kind == SessionKind::Ssh;
+    update_tab_row(&win, tab_id, |tab| {
+        tab.ssh_state = if ssh {
+            SshTabState::Connecting
+        } else {
+            SshTabState::None
+        };
+    });
+    set_terminal_row(&win, tab_id, |terminal| {
+        terminal.status = t("重连中...", "Reconnecting...").into();
+        if ssh {
+            terminal.sftp_status = t("SFTP 连接中...", "SFTP connecting...").into();
+            terminal.sftp_loading = true;
+        }
+    });
+    start_session_in_tab(tab_id, session, ctx);
+    true
+}
+
+pub(super) fn disconnect_session_tab(ctx: &ConnectCtx, tab_id: &str) {
+    let Some(win) = ctx.weak.upgrade() else {
+        return;
+    };
+    if !win
+        .get_tabs()
+        .iter()
+        .any(|tab| tab.id.as_str() == tab_id && tab.ssh_state == SshTabState::Connected)
+    {
+        return;
+    }
+    let handles = ctx.handles.borrow();
+    let Some(handle) = handles.get(tab_id) else {
+        return;
+    };
+    {
+        let mut statuses = ctx.tab_statuses.lock().unwrap();
+        let Some(status) = statuses.get_mut(tab_id) else {
+            return;
+        };
+        if status.state != 1 {
+            return;
+        }
+        status.state = TabStatus::DISCONNECTING;
+    }
+    update_tab_row(&win, tab_id, |tab| {
+        tab.ssh_state = SshTabState::Disconnecting
+    });
+    set_terminal_row(&win, tab_id, |terminal| {
+        terminal.status = t("正在断开...", "Disconnecting...").into();
+    });
+    if let Some(route) = ctx.tab_routes.lock().unwrap().get(tab_id) {
+        route.lock().unwrap().stop_sftp(tab_id);
+    }
+    handle.close();
+    if win.get_active_tab_id().as_str() == tab_id {
+        refresh_sidebar(
+            &win,
+            &ctx.tab_statuses,
+            &ctx.local_snap,
+            &ctx.local_net_hist,
+        );
+    }
+}
+
 /// Spawn the shell (+ SFTP) workers and their event-pump threads for an
 /// already-registered tab. Used by the initial connect and by in-place
 /// reconnect (#79); the tab/terminal/parser must already exist.
@@ -111,6 +240,7 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
         local_snap: ctx.local_snap.clone(),
         net_hist: ctx.local_net_hist.clone(),
         sftp_handles: ctx.sftp_handles.clone(),
+        sftp_stopped: false,
         sftp_last_cwd: ctx.sftp_last_cwd.clone(),
         follow_cd: ctx.sftp_follow_cd.clone(),
     }));
@@ -138,12 +268,10 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
                 return;
             }
             tokio::task::yield_now().await;
-            let sftp_handle = spawn_sftp(sftp_task_runtime.handle(), session, jump, sftp_tx);
-            let handles = sftp_route.lock().ok().map(|r| r.sftp_handles.clone());
-            if let Some(handles) = handles {
-                if let Ok(mut handles) = handles.lock() {
-                    handles.insert(sftp_tab_id, sftp_handle);
-                }
+            let route = sftp_route.lock().unwrap();
+            if !route.sftp_stopped {
+                let handle = spawn_sftp(sftp_task_runtime.handle(), session, jump, sftp_tx);
+                route.sftp_handles.lock().unwrap().insert(sftp_tab_id, handle);
             }
         });
         (Some(sftp_rx), Some(ready_tx))
@@ -196,9 +324,17 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
                 // in the unbounded channel. Handle it before ingesting anything
                 // from this batch.
                 if let Some(closed) = take_closed_event(&mut drained) {
-                    let rt_evt = rt.clone();
+                    if let Some(task) = cwd_debounce.take() {
+                        task.abort();
+                    }
+                    let route_closed = route_pump.clone();
                     let tid = tab_id_pump.clone();
                     let _ = slint::invoke_from_event_loop(move || {
+                        let rt_evt = {
+                            let mut route = route_closed.lock().unwrap();
+                            route.stop_sftp(&tid);
+                            route.clone()
+                        };
                         if let (Some(win), Some(editor)) =
                             (rt_evt.window.upgrade(), rt_evt.editor.upgrade())
                         {
@@ -353,9 +489,10 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
                     continue;
                 }
 
-                let rt_evt = rt.clone();
+                let route = route_pump.clone();
                 let tid = tab_id_pump.clone();
                 let _ = slint::invoke_from_event_loop(move || {
+                    let rt_evt = route.lock().unwrap().clone();
                     if let (Some(win), Some(editor)) =
                         (rt_evt.window.upgrade(), rt_evt.editor.upgrade())
                     {
@@ -410,11 +547,16 @@ pub(super) fn start_session_in_tab(tab_id: &str, session: Session, ctx: &Connect
                 if ui_batch.is_empty() {
                     continue;
                 }
-                let Ok(rt_s) = route_sftp.lock().map(|g| g.clone()) else {
-                    continue;
-                };
+                let route = route_sftp.clone();
                 let tid = tab_id_sftp.clone();
                 let _ = slint::invoke_from_event_loop(move || {
+                    let rt_s = {
+                        let route = route.lock().unwrap();
+                        if route.sftp_stopped {
+                            return;
+                        }
+                        route.clone()
+                    };
                     if let (Some(win), Some(editor)) =
                         (rt_s.window.upgrade(), rt_s.editor.upgrade())
                     {

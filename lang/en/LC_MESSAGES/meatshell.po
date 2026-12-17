@@ -171,6 +171,12 @@ msgstr "Connect"
 msgid "Test connection"
 msgstr "Test connection"
 
+msgid "Disconnect"
+msgstr "Disconnect"
+
+msgid "Close"
+msgstr "Close"
+
 msgid "Testing..."
 msgstr "Testing..."
 
@@ -602,6 +608,9 @@ msgstr "Terminate"
 
 msgid "Search by name or host..."
 msgstr "Search by name or host..."
+
+msgid "Search by name, host, or IP..."
+msgstr "Search by name, host, or IP..."
 
 msgid "No matching sessions"
 msgstr "No matching sessions"

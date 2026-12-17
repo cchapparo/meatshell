@@ -60,9 +60,8 @@ pub(crate) fn clear_zen_on_close(win: &AppWindow, store: &Rc<RefCell<ConfigStore
     let _ = s.save();
 }
 
-/// Every quick-command group name (used to start with all groups collapsed, #55):
-/// "default" when any ungrouped command exists, plus explicit quick-groups and any
-/// group referenced by a command.
+/// Compare tab membership and order. The existing row models receive their own
+/// connection and title updates.
 pub(super) fn tabs_eq(a: &ModelRc<TabInfo>, b: &ModelRc<TabInfo>) -> bool {
     if a.row_count() != b.row_count() {
         return false;
@@ -71,6 +70,23 @@ pub(super) fn tabs_eq(a: &ModelRc<TabInfo>, b: &ModelRc<TabInfo>) -> bool {
         (Some(x), Some(y)) => x.id == y.id,
         _ => false,
     })
+}
+
+pub(super) fn update_tab_row(win: &AppWindow, tab_id: &str, update: impl Fn(&mut TabInfo)) {
+    let update_model = |model: ModelRc<TabInfo>| {
+        if let Some((index, mut row)) = model.iter().enumerate().find(|(_, row)| row.id == tab_id) {
+            if let Some(tabs) = model.as_any().downcast_ref::<VecModel<TabInfo>>() {
+                update(&mut row);
+                tabs.set_row_data(index, row);
+            }
+        }
+    };
+    update_model(win.get_tabs());
+    // Split-pane strips hold copies of the tab rows so a connection change
+    // must reach the owning pane even when its tab is in the background.
+    for pane in win.get_panes().iter() {
+        update_model(pane.tabs);
+    }
 }
 
 /// Find the terminal row with `tab_id`, apply `mutator`, and write it back.

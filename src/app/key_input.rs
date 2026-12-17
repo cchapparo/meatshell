@@ -20,6 +20,14 @@ pub(super) fn wire_key_input(
         ctx.tab_statuses.clone(),
     );
 
+    let ctx = Rc::new(ctx);
+    let reconnect_ctx = ctx.clone();
+    window.on_tab_reconnect(move |id| {
+        reconnect_session_tab(&reconnect_ctx, id.as_str(), true);
+    });
+    let disconnect_ctx = ctx.clone();
+    window.on_tab_disconnect(move |id| disconnect_session_tab(&disconnect_ctx, id.as_str()));
+
     wire_history_actions(window, handles.clone(), store.clone());
     // Copy a history command to the clipboard (#96).
     {
@@ -345,87 +353,10 @@ pub(super) fn wire_key_input(
         // (key="", shift=true).  Used by the time-based Backspace filter below.
         let last_shift_time: Arc<Mutex<Option<std::time::Instant>>> = Arc::new(Mutex::new(None));
         window.on_send_key(move |tab_id: SharedString, key: SharedString, ctrl: bool, alt: bool, shift: bool| {
-            // ── Enter on a disconnected tab → reconnect in place (#79) ──────
-            // FinalShell-style: the tab shows "连接已断开,按 Enter 重新连接";
-            // pressing Enter re-spawns the shell + SFTP workers in the SAME tab
-            // with a fresh screen instead of forcing the user to open a new one.
-            if key.as_str() == "\n" && !ctrl && !alt {
-                let dead_session = {
-                    let statuses = ctx.tab_statuses.lock().unwrap();
-                    statuses
-                        .get(tab_id.as_str())
-                        .filter(|st| st.state == 2)
-                        .map(|st| st.session_id.clone())
-                };
-                if let Some(session_id) = dead_session {
-                    let Some(session) = store.borrow().get(&session_id).cloned() else {
-                        return;
-                    };
-                    // Drop the dead shell/SFTP handles for this tab.
-                    ctx.handles.borrow_mut().remove(tab_id.as_str());
-                    if let Some(h) =
-                        ctx.sftp_handles.lock().unwrap().remove(tab_id.as_str())
-                    {
-                        h.close();
-                    }
-                    // Fresh screen: new parser, cleared history/selection.
-                    {
-                        if let Some(h) = term_buf(&ctx.bufs, tab_id.as_str()) {
-                            let mut b = h.lock().unwrap();
-
-                            let is_alt = b.parser.screen().alternate_screen();
-
-                            if is_alt {
-                                b.ingest("\x1b[?1049l".to_string().as_bytes());
-                            }
-
-                            let (rows, cols) = b.parser.screen().size();
-                            let cursor_row = b.parser.screen().cursor_position().0;
-
-                            let curr: Vec<crate::terminal::Line> = {
-                                let s = b.parser.screen();
-                                (0..rows).map(|r| crate::terminal::build_row(s, r, cols)).collect()
-                            };
-
-                            let k = cursor_row as usize;
-                            for line in curr.iter().take(k) {
-                                b.history.push_back(crate::terminal::HistLine::from(line));
-                            }
-                            while b.history.len() > crate::terminal::MAX_HISTORY {
-                                b.history.pop_front();
-                            }
-                            b.view_offset = 0;
-
-                            b.prev = Vec::new();
-                            b.displayed_text = Vec::new();
-                            b.csi_state = CsiState::Normal;
-                            b.csi_pending = Vec::new();
-                            b.charset = crate::terminal::CharsetTracker::default();
-                            b.mouse_tracked = false;
-
-                            b.parser = vt100::Parser::new(rows, cols, 5000);
-
-                            if let Some(log) = b.session_log.as_mut() {
-                                log.note("reconnecting");
-                            }
-                        }
-                    }
-                    if let Some(st) =
-                        ctx.tab_statuses.lock().unwrap().get_mut(tab_id.as_str())
-                    {
-                        st.state = 0;
-                    }
-                    // Fresh session: the first OSC 7 after reconnect follows.
-                    ctx.sftp_last_cwd.lock().unwrap().remove(tab_id.as_str());
-                    if let Some(w) = ctx.weak.upgrade() {
-                        set_terminal_row(&w, tab_id.as_str(), |t| {
-                            t.status =
-                                crate::i18n::t("重连中...", "Reconnecting...").into();
-                        });
-                    }
-                    start_session_in_tab(tab_id.as_str(), session, &ctx);
-                    return;
-                }
+            if key.as_str() == "\n" && !ctrl && !alt
+                && reconnect_session_tab(&ctx, tab_id.as_str(), false)
+            {
+                return;
             }
             // Check whether the remote PTY switched to application cursor mode
             // (DECCKM, set by nano/vim via \x1b[?1h). In that mode the terminal

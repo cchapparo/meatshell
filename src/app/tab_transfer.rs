@@ -421,13 +421,13 @@ pub(super) fn move_tab_between_windows(
     move_locked_entry(&src.bufs, &dst.bufs, tab_id);
     move_locked_entry(&src.gates, &dst.gates, tab_id);
     move_locked_entry(&src.statuses, &dst.statuses, tab_id);
-    move_locked_entry(&src.sftp_handles, &dst.sftp_handles, tab_id);
     move_locked_entry(&src.sftp_last_cwd, &dst.sftp_last_cwd, tab_id);
 
     // Retarget the running pumps at the new window.
     if let Ok(routes) = core.tab_routes.lock() {
         if let Some(route) = routes.get(tab_id) {
             if let Ok(mut r) = route.lock() {
+                move_locked_entry(&src.sftp_handles, &dst.sftp_handles, tab_id);
                 *r = TabRoute {
                     window: dst.weak.clone(),
                     editor: dst.editor_win.as_weak(),
@@ -438,6 +438,7 @@ pub(super) fn move_tab_between_windows(
                     local_snap: dst.local_snap.clone(),
                     net_hist: dst.net_hist.clone(),
                     sftp_handles: dst.sftp_handles.clone(),
+                    sftp_stopped: r.sftp_stopped,
                     sftp_last_cwd: dst.sftp_last_cwd.clone(),
                     follow_cd: dst.follow_cd.clone(),
                 };
@@ -519,10 +520,16 @@ pub(super) fn forget_window_state(core: &Rc<AppCore>, window_id: u64) {
         let _ = st.editor_win.hide();
     }
     if let Ok(mut routes) = core.tab_routes.lock() {
-        routes.retain(|_, route| {
+        routes.retain(|id, route| {
             route
                 .lock()
-                .map(|r| r.window_id != window_id)
+                .map(|mut r| {
+                    if r.window_id != window_id {
+                        return true;
+                    }
+                    r.stop_sftp(id);
+                    false
+                })
                 .unwrap_or(false)
         });
     }

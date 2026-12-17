@@ -355,10 +355,15 @@ pub(super) fn refresh_sidebar(
                 SystemDetails::default(),
             );
         }
-        // Still connecting.
+        // Connection transition.
         Some(st) => {
             win.set_conn_state(0);
-            win.set_connection_state(format!("{} {}", t("连接中", "Connecting"), st.host).into());
+            let label = if st.state == TabStatus::DISCONNECTING {
+                t("正在断开", "Disconnecting")
+            } else {
+                t("连接中", "Connecting")
+            };
+            win.set_connection_state(format!("{label} {}", st.host).into());
             win.set_conn_host(conn_ip(&st.host).into());
             win.set_resource_title(t("服务器资源", "Server resources").into());
             clear_stats(win);

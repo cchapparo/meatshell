@@ -16,7 +16,7 @@ import "fonts/MaterialIcons-Regular.ttf";
 
 import { Theme, ThemePalette } from "theme.slint";
 import { Sidebar, DiskInfo, NetworkPoint, NetworkHistory } from "sidebar.slint";
-import { TabBar, TabInfo, LaunchItem } from "tabs.slint";
+import { TabBar, TabInfo, LaunchItem, SshTabState } from "tabs.slint";
 import { Welcome, SessionInfo } from "welcome.slint";
 import { KeyManager, KeyLibraryRow, SessionKeyIdentity } from "key_library.slint";
 import { SessionDialog, SessionDraft, PortFwd, TriggerDraft, JumpHop } from "session_dialog.slint";
@@ -41,7 +41,7 @@ import { ComboBox, SpinBox, LineEdit, Button, ScrollView, CheckBox, Palette } fr
 import { CommandPopup, CommandPopupRow } from "command_popup.slint";
 export { CommandPopupRow }
 
-export { SessionKeyIdentity, KeyLibraryRow, SessionInfo, LaunchItem, SessionDraft, JumpHop, TabInfo, SftpEntry, SftpTreeNode, TunnelInfo, QuickCmd, PortFwd, WslProfileInfo, CustomAgentInfo, UpdateMirrorRow, ThemePalette, ColorThemeItem }
+export { SessionKeyIdentity, KeyLibraryRow, SessionInfo, LaunchItem, SessionDraft, JumpHop, TabInfo, SshTabState, SftpEntry, SftpTreeNode, TunnelInfo, QuickCmd, PortFwd, WslProfileInfo, CustomAgentInfo, UpdateMirrorRow, ThemePalette, ColorThemeItem }
 
 // --- TerminalState ---------------------------------------------------------
 // Per-terminal view-model exposed to Rust. A TabInfo has the metadata; the
@@ -1312,6 +1312,8 @@ export component AppWindow inherits Window {
 
     callback tab-selected(string);
     callback tab-closed(string);
+    callback tab-reconnect(string);
+    callback tab-disconnect(string);
     callback new-tab-clicked();
     callback new-window-clicked();   // open another application window (#multi-window)
     // Per-pane tab actions (v0.5): the int is the pane (leaf) id.
@@ -2135,6 +2137,8 @@ export component AppWindow inherits Window {
                         ext-drag-x: root.tab-drag-px - pane.x;
                         tab-selected(id) => { root.pane-tab-selected(pane.id, id); }
                         tab-closed(id) => { root.pane-tab-closed(pane.id, id); }
+                        tab-reconnect(id) => { root.tab-reconnect(id); }
+                        tab-disconnect(id) => { root.tab-disconnect(id); }
                         new-tab() => { root.pane-new-tab(pane.id); }
                         launch(id) => {
                             // Open it in this pane: connect-session adds the tab

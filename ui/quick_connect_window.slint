@@ -1,11 +1,11 @@
 import { ModalLayer } from "modal.slint";
-import { AppMenuItem, SessionIcon } from "widgets.slint";
+import { ContextMenuItem, ContextMenuSeparator, SessionIcon } from "widgets.slint";
 import { WindowTitleBar, WindowResizeEdges } from "window_chrome.slint";
 import { Theme, ThemePalette } from "theme.slint";
 import { SessionInfo } from "welcome.slint";
 import { Button, LineEdit, ScrollView, Palette } from "std-widgets.slint";
 
-struct PickerAction { label: string, glyph: string, action: string, available: bool }
+struct PickerAction { label: string, action: string, available: bool }
 
 component CellText inherits Text {
     color: Theme.text-primary;
@@ -17,6 +17,7 @@ component CellText inherits Text {
 component Columns inherits HorizontalLayout {
     in property <string> name;
     in property <bool> show-session-icon;
+    in property <string> group;
     in property <string> host;
     in property <string> port;
     in property <string> user;
@@ -25,6 +26,13 @@ component Columns inherits HorizontalLayout {
         horizontal-stretch: 4; min-width: 24px; preferred-width: 24px; spacing: 5px;
         if root.show-session-icon : SessionIcon { y: (parent.height - self.height) / 2; }
         CellText { text: root.name; horizontal-stretch: 1; min-width: 0px; }
+    }
+    CellText {
+        text: root.group;
+        horizontal-stretch: 2;
+        min-width: 32px * Theme.ui-scale;
+        preferred-width: 52px * Theme.ui-scale;
+        max-width: 112px * Theme.ui-scale;
     }
     CellText { text: root.host; horizontal-stretch: 5; min-width: 24px; preferred-width: 24px; }
     CellText { text: root.port; width: 52px * Theme.ui-scale; }
@@ -89,21 +97,32 @@ export component QuickConnectWindow inherits Window {
     property <bool> group-editable: root.target-group != "" && root.target-group != "default"
         && root.target-group != "system" && root.target-group != "agents";
     property <[PickerAction]> actions: root.menu-page == "groups" ? [
-        {label: @tr("New group"), glyph: "\u{E2CC}", action: "new-group", available: true},
-        {label: @tr("Edit group"), glyph: "\u{E3C9}", action: "edit-group", available: root.group-editable},
-        {label: @tr("Delete group"), glyph: "\u{E872}", action: "delete-group", available: root.group-editable && root.group-empty(root.target-group)}
+        {label: @tr("New group"), action: "new-group", available: true},
+        {label: @tr("Edit group"), action: "edit-group", available: root.group-editable},
+        {label: @tr("Delete group"), action: "delete-group", available: root.group-editable && root.group-empty(root.target-group)}
     ] : [
-        {label: root.lang-en ? "Connect" : "连接", glyph: "\u{E037}", action: "connect", available: true},
-        {label: @tr("Edit"), glyph: "\u{E3C9}", action: "edit", available: true},
-        {label: @tr("Rename") + "   F2", glyph: "\u{E264}", action: "rename", available: true},
-        {label: @tr("Copy address"), glyph: "\u{E14D}", action: "copy-address", available: root.current.host != "" && root.current.serial-detail == ""},
-        {label: @tr("Duplicate"), glyph: "\u{E14D}", action: "duplicate", available: true},
-        {label: @tr("Move to") + "  ›", glyph: "\u{E2C7}", action: "destinations", available: true},
-        {label: root.lang-en ? "Move up" : "上移", glyph: "\u{E5D8}", action: "up", available: root.query == "" && root.selected > 0 && root.rows[root.selected - 1].group == root.target-group},
-        {label: root.lang-en ? "Move down" : "下移", glyph: "\u{E5DB}", action: "down", available: root.query == "" && root.selected + 1 < root.rows.length && root.rows[root.selected + 1].group == root.target-group},
-        {label: @tr("Delete"), glyph: "\u{E872}", action: "delete", available: true}
+        {label: @tr("Connect"), action: "connect", available: true},
+        {label: @tr("Edit"), action: "edit", available: true},
+        {label: @tr("Rename") + "   F2", action: "rename", available: true},
+        {label: @tr("Copy address"), action: "copy-address", available: root.current.host != "" && root.current.serial-detail == ""},
+        {label: @tr("Duplicate"), action: "duplicate", available: true},
+        {label: @tr("Move to") + "  ›", action: "destinations", available: true},
+        {label: root.lang-en ? "Move up" : "上移", action: "up", available: root.query == "" && root.selected > 0 && root.rows[root.selected - 1].group == root.target-group},
+        {label: root.lang-en ? "Move down" : "下移", action: "down", available: root.query == "" && root.selected + 1 < root.rows.length && root.rows[root.selected + 1].group == root.target-group},
+        {label: @tr("Delete"), action: "delete", available: true}
     ];
     property <int> menu-count: root.menu-page == "destinations" ? root.move-groups.length + 1 : root.actions.length;
+    property <length> menu-row-height: 28px * Theme.ui-scale;
+    pure function menu-item-top(index: int) -> length {
+        return index * root.menu-row-height
+            + (root.menu-page == "sessions" && index > 0 ? 1px : 0px)
+            + (root.menu-page != "destinations" && index >= root.menu-count - 1 ? 1px : 0px);
+    }
+    property <length> menu-content-height: root.menu-item-top(root.menu-count);
+    function reveal-menu-item() {
+        let top = root.menu-item-top(root.menu-index);
+        menu-scroll.content-y = clamp(menu-scroll.content-y, -top, min(0px, menu-scroll.visible-height - top - root.menu-row-height));
+    }
     function open-menu(page: string, id: string, group: string, px: length, py: length) {
         root.target-id = id; root.target-group = group;
         root.menu-x = px; root.menu-y = py; root.menu-index = 0;
@@ -118,7 +137,9 @@ export component QuickConnectWindow inherits Window {
         let moving = root.menu-page == "destinations";
         if index < 0 || index >= root.menu-count { return; }
         if moving && index == 0 {
-            root.menu-page = "sessions"; root.menu-index = root.move-action-index; menu-scroll.content-y = 0px; return;
+            root.menu-page = "sessions"; root.menu-index = root.move-action-index; menu-scroll.content-y = 0px;
+            root.reveal-menu-item();
+            return;
         }
         let action = moving ? "move" : root.actions[index].action;
         let group = moving ? root.move-groups[index - 1] : root.target-group;
@@ -174,7 +195,7 @@ export component QuickConnectWindow inherits Window {
                 height: 48px; padding: 8px; spacing: 8px;
                 search := LineEdit {
                     horizontal-stretch: 1;
-                    placeholder-text: @tr("Search by name or host...");
+                    placeholder-text: @tr("Search by name, host, or IP...");
                     text <=> root.query;
                     edited => { root.refresh(); }
                     accepted => { root.connect(); }
@@ -221,7 +242,14 @@ export component QuickConnectWindow inherits Window {
                     horizontal-stretch: 1;
                     Rectangle {
                         height: 30px * Theme.ui-scale; background: Theme.bg-panel-alt;
-                        Columns { name: @tr("Name"); host: @tr("Host"); port: @tr("Port"); user: root.lang-en ? "User" : "用户"; }
+                        Columns {
+                            width: list.visible-width;
+                            name: @tr("Name");
+                            group: root.lang-en ? "Group" : "分组";
+                            host: @tr("Host");
+                            port: @tr("Port");
+                            user: root.lang-en ? "User" : "用户";
+                        }
                     }
                     list := ScrollView {
                         vertical-stretch: 1;
@@ -242,7 +270,8 @@ export component QuickConnectWindow inherits Window {
                             y: i * list.row-height; height: list.row-height;
                             background: root.selected == i ? Theme.bg-active : row-touch.has-hover ? Theme.bg-hover : Theme.bg-panel;
                             Columns {
-                                show-session-icon: true; name: row.name; host: row.serial-detail != "" ? row.serial-detail : row.host;
+                                show-session-icon: true; name: row.name; group: row.group;
+                                host: row.serial-detail != "" ? row.serial-detail : row.host;
                                 port: row.port > 0 && row.serial-detail == "" ? row.port : ""; user: row.user;
                             }
                             if root.selected == i : Rectangle { x: 0px; width: 2px; background: Theme.accent; }
@@ -279,8 +308,7 @@ export component QuickConnectWindow inherits Window {
             else if e.text == Key.LeftArrow && root.menu-page == "destinations" { root.run-menu(0); }
             else if e.text == Key.DownArrow || e.text == Key.UpArrow {
                 root.menu-index = mod(root.menu-index + (e.text == Key.DownArrow ? 1 : root.menu-count - 1), root.menu-count);
-                let top = root.menu-index * 32px;
-                menu-scroll.content-y = clamp(menu-scroll.content-y, -top, min(0px, menu-scroll.visible-height - top - 32px));
+                root.reveal-menu-item();
             }
             accept
         }
@@ -288,35 +316,40 @@ export component QuickConnectWindow inherits Window {
             pointer-event(e) => { if e.kind == PointerEventKind.down { root.dismiss-menu(); } }
         }
         Rectangle {
-            width: 176px; height: min(root.menu-count * 32px + 8px, root.height - 12px);
+            width: min(176px * Theme.ui-scale, root.width - 8px);
+            height: min(root.menu-content-height + 8px, root.height - 12px);
             x: clamp(root.menu-x, 4px, root.width - self.width - 4px);
             y: clamp(root.menu-y, 4px, root.height - self.height - 4px);
-            background: Theme.bg-elevated; border-color: Theme.border-subtle;
+            background: Theme.popup-bg; border-color: Theme.border-strong;
             border-width: 1px; border-radius: Theme.radius-sm;
+            drop-shadow-blur: 12px; drop-shadow-color: #00000060;
             TouchArea {}
             menu-scroll := ScrollView {
                 x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
                 horizontal-scrollbar-policy: always-off;
                 content-width: self.visible-width;
-                content-height: max(self.visible-height, root.menu-count * 32px);
+                content-height: max(self.visible-height, root.menu-content-height);
                 if root.menu-page != "destinations" : VerticalLayout {
                     alignment: start;
-                    for item[i] in root.actions : AppMenuItem {
-                        label: item.label; glyph: item.glyph; available: item.available;
-                        destructive: item.action == "delete" || item.action == "delete-group";
-                        selected: root.menu-index == i;
-                        highlight => { root.menu-index = i; }
-                        activate => { root.run-menu(i); }
+                    for item[i] in root.actions : VerticalLayout {
+                        if (root.menu-page == "sessions" && i == 1) || i == root.actions.length - 1 : ContextMenuSeparator {}
+                        ContextMenuItem {
+                            label: item.label; available: item.available;
+                            destructive: item.action == "delete" || item.action == "delete-group";
+                            selected: root.menu-index == i;
+                            highlight => { root.menu-index = i; }
+                            activate => { root.run-menu(i); }
+                        }
                     }
                 }
                 if root.menu-page == "destinations" : VerticalLayout {
                     alignment: start;
-                    AppMenuItem {
+                    ContextMenuItem {
                         label: @tr("Move to"); glyph: "\u{E5C4}"; selected: root.menu-index == 0;
                         highlight => { root.menu-index = 0; } activate => { root.run-menu(0); }
                     }
-                    for dest[i] in root.move-groups : AppMenuItem {
-                        label: dest; glyph: "\u{E2C7}"; available: dest != root.target-group;
+                    for dest[i] in root.move-groups : ContextMenuItem {
+                        label: dest; available: dest != root.target-group;
                         selected: root.menu-index == i + 1;
                         highlight => { root.menu-index = i + 1; } activate => { root.run-menu(i + 1); }
                     }

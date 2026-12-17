@@ -224,6 +224,7 @@ fn tab(id: &str, title: &str, kind: &str, connected: bool) -> super::super::TabI
         kind: kind.into(),
         connected,
         local: false,
+        ..Default::default()
     }
 }
 

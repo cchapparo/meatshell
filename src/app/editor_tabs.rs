@@ -217,6 +217,7 @@ pub(super) fn wire_editor_tabs(
                             kind: "editor".into(),
                             connected: true,
                             local: false,
+                            ..Default::default()
                         });
                         // Joins the focused pane, like a new terminal tab.
                         models.layout.borrow_mut().add_tab(id.clone());

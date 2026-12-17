@@ -38,8 +38,21 @@ pub struct TabRoute {
     pub local_snap: LocalSnap,
     pub net_hist: NetHist,
     pub sftp_handles: SftpHandles,
+    pub sftp_stopped: bool,
     pub sftp_last_cwd: SftpLastCwd,
     pub follow_cd: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl TabRoute {
+    pub(super) fn stop_sftp(&mut self, tab_id: &str) {
+        if self.sftp_stopped {
+            return;
+        }
+        self.sftp_stopped = true;
+        if let Some(handle) = self.sftp_handles.lock().unwrap().remove(tab_id) {
+            handle.close();
+        }
+    }
 }
 
 /// Tab id → its current delivery route. Shared with the pump threads.

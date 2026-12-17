@@ -2078,7 +2078,24 @@ async fn run_session(
     // Process sampling has its own channel. The broader resource command above
     // includes probes such as `df` which can block indefinitely on a stale NFS
     // mount; that must not leave dead PIDs frozen in the process window.
-    const PROC_CMD: &[u8] = b"PATH=/usr/bin:/bin:/usr/sbin:/sbin; export PATH; while :; do echo __ME__; id -un 2>/dev/null; echo __PS_RSS__; ps -eo pid,user:32,pcpu,pmem,rss,args --sort=-pcpu 2>/dev/null | head -n 41 | cut -c -200; ps -eo pid,user:32,pcpu,pmem,rss,args --sort=-pmem 2>/dev/null | head -n 21 | cut -c -200; echo __PSTICK__; sleep 2; done\n";
+    // The child shell's PID becomes ps's PID after exec. Excluding that PID
+    // before taking the top rows keeps other ps invocations visible.
+    const PROC_CMD: &[u8] = br#"PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
+sample_processes() {
+    sh -c 'exec ps --deselect -p "$$" -o pid,user:32,pcpu,pmem,rss,args --sort="$1"' sh "$1" 2>/dev/null |
+        head -n "$2" | cut -c -200
+}
+while :; do
+    echo __ME__
+    id -un 2>/dev/null
+    echo __PS_RSS__
+    sample_processes -pcpu 41
+    sample_processes -pmem 21
+    echo __PSTICK__
+    sleep 2
+done
+"#;
     let mut proc_channel: Option<Channel<Msg>> = None;
     let mut sys_channel: Option<Channel<Msg>> = None;
     let mut proc_buf = String::new();

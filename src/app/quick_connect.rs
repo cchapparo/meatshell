@@ -2,11 +2,20 @@
 //! actions go through its original callbacks so prompts belong to the same window.
 use super::*;
 use crate::config::QuickConnectPreferences;
+use crate::ssh::ssh_cli::parse_endpoint;
+use std::net::IpAddr;
 
 fn refresh(picker: &QuickConnectWindow, sessions: &VecModel<SessionInfo>, preferred: &str) {
     picker.invoke_dismiss_menu();
     let group = picker.get_group();
-    let query = picker.get_query().trim().to_lowercase();
+    let input = picker.get_query();
+    let input = input.trim();
+    let query = input.to_lowercase();
+    let endpoint = parse_endpoint(input, true).ok();
+    let address = endpoint
+        .as_ref()
+        .and_then(|endpoint| endpoint.host.parse::<IpAddr>().ok())
+        .map(|address| address.to_canonical());
     let mut groups = vec![SharedString::new()];
     let mut rows = Vec::new();
     for row in sessions.iter() {
@@ -25,7 +34,22 @@ fn refresh(picker: &QuickConnectWindow, sessions: &VecModel<SessionInfo>, prefer
         if query.is_empty() {
             !valid_group || group.is_empty() || row.group == group
         } else {
-            row.name.to_lowercase().contains(&query) || row.host.to_lowercase().contains(&query)
+            row.name.to_lowercase().contains(&query)
+                || row.host.to_lowercase().contains(&query)
+                || endpoint.as_ref().is_some_and(|endpoint| {
+                    if row.builtin || !row.serial_detail.is_empty()
+                        || endpoint.port.is_some_and(|port| i32::from(port) != row.port)
+                        || endpoint.user.as_deref().is_some_and(|user| user != row.user.as_str())
+                    {
+                        return false;
+                    }
+                    let host = row.host.trim_start_matches('[').trim_end_matches(']');
+                    host.eq_ignore_ascii_case(&endpoint.host)
+                        || address.is_some_and(|address| {
+                            host.parse::<IpAddr>()
+                                .is_ok_and(|host| host.to_canonical() == address)
+                        })
+                })
         }
     });
     let selected = rows
@@ -154,13 +178,28 @@ pub(super) fn wire(
             .map(|w| w.invoke_rename_saved_session(id, name))
             .unwrap_or_else(|| t("窗口已关闭", "Window closed").into())
     });
-    let all = sessions.clone();
-    picker.on_group_empty(move |g| !all.iter().any(|r| r.group == g && !r.id.is_empty()));
+    let config = store.clone();
+    picker.on_group_empty(move |group| {
+        !config.borrow().sessions().iter().any(|s| s.group == group.as_str())
+    });
+    let owner = main.as_weak();
+    let config = store.clone();
+    let refresh_picker = Rc::new(move |picker: &QuickConnectWindow, preferred: &str| {
+        if owner.upgrade().is_some_and(|main| !main.get_host_search_query().trim().is_empty()) {
+            // The main connection list may already be filtered by its own
+            // search box. Build the picker from all saved sessions in that case.
+            let all = VecModel::default();
+            sync_sessions_to_model(&config.borrow(), &all);
+            refresh(picker, &all, preferred);
+        } else {
+            refresh(picker, &sessions, preferred);
+        }
+    });
     let weak = picker.as_weak();
-    let list = sessions.clone();
+    let update = refresh_picker.clone();
     picker.on_refresh(move || {
         if let Some(p) = weak.upgrade() {
-            refresh(&p, &list, &selected_id(&p));
+            update(&p, &selected_id(&p));
         }
     });
     let weak = picker.as_weak();
@@ -185,11 +224,12 @@ pub(super) fn wire(
             sync_appearance(&w, &p);
             p.set_query(SharedString::new());
             p.set_group(prefs.group.clone().into());
-            refresh(&p, &sessions, &prefs.session);
+            refresh_picker(&p, &prefs.session);
             restore_geometry(&w, &p, &prefs);
         }
         show_picker(&p);
     });
+    let config = store.clone();
     let weak = picker.as_weak();
     picker.on_close_window(move || {
         let Some(p) = weak.upgrade() else { return };
@@ -207,7 +247,7 @@ pub(super) fn wire(
             size: Some((size.width, size.height)),
         };
         {
-            let mut store = store.borrow_mut();
+            let mut store = config.borrow_mut();
             if next != store.cache.quick_connect {
                 store.cache.quick_connect = next;
                 if let Err(e) = store.save() {
@@ -289,10 +329,11 @@ pub(super) fn wire(
                 }
             }
             "delete-group" => {
-                if !main
-                    .get_sessions()
+                if !store
+                    .borrow()
+                    .sessions()
                     .iter()
-                    .any(|r| r.group == group && !r.id.is_empty())
+                    .any(|session| session.group == group.as_str())
                 {
                     main.invoke_delete_group(group);
                 }

@@ -436,7 +436,7 @@ export component AppMenuItem inherits Rectangle {
     callback highlight();
     height: 32px;
     border-radius: Theme.radius-sm;
-    background: root.selected
+    background: root.available && (root.selected || action-area.has-hover)
         ? (root.destructive ? Theme.menu-danger-hover : Theme.menu-hover)
         : transparent;
     accessible-role: button;
@@ -452,7 +452,7 @@ export component AppMenuItem inherits Rectangle {
     }
     HorizontalLayout {
         padding-left: 9px; padding-right: 9px; spacing: 8px;
-        Text {
+        if root.glyph != "" : Text {
             text: root.glyph; font-family: "Material Icons";
             color: root.destructive ? Theme.danger : Theme.text-secondary;
             font-size: Theme.fs-sm; vertical-alignment: center;
@@ -462,4 +462,13 @@ export component AppMenuItem inherits Rectangle {
             font-size: Theme.fs-sm; vertical-alignment: center; horizontal-stretch: 1;
         }
     }
+}
+
+export component ContextMenuItem inherits AppMenuItem {
+    height: 28px * Theme.ui-scale;
+}
+
+export component ContextMenuSeparator inherits Rectangle {
+    height: 1px;
+    background: Theme.border-subtle;
 }

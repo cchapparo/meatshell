@@ -612,8 +612,8 @@ msgstr "按名称或主机搜索..."
 msgid "Search by name, host, or IP..."
 msgstr "按名称、主机名或 IP 搜索..."
 
-msgid "Clear recent connections"
-msgstr "清空记录"
+msgid "New connection"
+msgstr "新建连接"
 
 msgid "Recent sessions"
 msgstr "最近会话"

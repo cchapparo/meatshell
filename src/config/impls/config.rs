@@ -777,27 +777,6 @@ impl ConfigStore {
         Ok(true)
     }
 
-    #[cfg_attr(feature = "headless", allow(dead_code))]
-    pub(crate) fn clear_recent_sessions(&mut self) -> Result<bool> {
-        let previous: Vec<_> = self
-            .cache
-            .sessions
-            .iter_mut()
-            .enumerate()
-            .filter_map(|(index, session)| session.last_used.take().map(|time| (index, time)))
-            .collect();
-        if previous.is_empty() {
-            return Ok(false);
-        }
-        if let Err(error) = self.save() {
-            for (index, time) in previous {
-                self.cache.sessions[index].last_used = Some(time);
-            }
-            return Err(error);
-        }
-        Ok(true)
-    }
-
     /// Persist a display-name change in place without replacing the session.
     pub(crate) fn rename_session(&mut self, id: &str, name: &str) -> Result<bool> {
         let name = name.trim();

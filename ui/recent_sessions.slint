@@ -34,11 +34,10 @@ component RecentColumns inherits HorizontalLayout {
 export component RecentSessions inherits Rectangle {
     in property <[SessionInfo]> rows;
     in property <bool> has-history;
-    in property <string> error;
     in-out property <string> query;
     in-out property <int> selected: -1;
     callback search-changed();
-    callback clear-history();
+    callback new-connection();
     callback all-sessions();
     callback connect(string);
 
@@ -87,9 +86,8 @@ export component RecentSessions inherits Rectangle {
                     horizontal-stretch: 1;
                 }
                 Button {
-                    text: @tr("Clear recent connections");
-                    enabled: root.has-history;
-                    clicked => { root.clear-history(); }
+                    text: @tr("New connection");
+                    clicked => { root.new-connection(); }
                 }
             }
 
@@ -173,7 +171,7 @@ export component RecentSessions inherits Rectangle {
             HorizontalLayout {
                 spacing: 8px;
                 height: 34px * Theme.ui-scale;
-                RecentCell { text: root.error; color: Theme.danger; horizontal-stretch: 1; min-width: 0px; }
+                Rectangle { horizontal-stretch: 1; }
                 Button { text: @tr("All sessions"); clicked => { root.all-sessions(); } }
                 Button { text: @tr("Connect"); primary: true; enabled: root.can-connect; clicked => { root.connect-selected(); } }
             }

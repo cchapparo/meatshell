@@ -110,40 +110,16 @@ pub(super) fn wire_recent(
         window.set_recent_session_selected(next.map_or(-1, |index| index as i32));
     });
 
-    let refresh_windows = move || {
-        registry.for_each(|weak| {
-            if let Some(window) = weak.upgrade() {
-                window.invoke_refresh_recent_sessions();
-            }
-        });
-    };
-    let refresh = refresh_windows.clone();
-    let config = store.clone();
     main.on_record_recent_session(move |id| {
-        let result = config.borrow_mut().record_session_use(id.as_str());
+        let result = store.borrow_mut().record_session_use(id.as_str());
         match result {
-            Ok(true) => refresh(),
+            Ok(true) => registry.for_each(|weak| {
+                if let Some(window) = weak.upgrade() {
+                    window.invoke_refresh_recent_sessions();
+                }
+            }),
             Ok(false) => (),
             Err(error) => tracing::warn!("save recent session: {error:#}"),
-        }
-    });
-    let owner = main.as_weak();
-    main.on_clear_recent_sessions(move || {
-        let result = store.borrow_mut().clear_recent_sessions();
-        let message = match result {
-            Ok(changed) => {
-                if changed {
-                    refresh_windows();
-                }
-                ""
-            }
-            Err(error) => {
-                tracing::warn!("clear recent sessions: {error:#}");
-                t("无法清空最近连接记录", "Could not clear recent connections")
-            }
-        };
-        if let Some(window) = owner.upgrade() {
-            window.set_recent_session_error(message.into());
         }
     });
     main.invoke_refresh_recent_sessions();

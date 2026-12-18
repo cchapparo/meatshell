@@ -890,12 +890,10 @@ export component AppWindow inherits Window {
     callback quick-connect-editor-finished(bool /* cancelled */);
     in property <[SessionInfo]> recent-sessions;
     in property <bool> has-recent-sessions;
-    in property <string> recent-session-error;
     in-out property <string> recent-session-query;
     in-out property <int> recent-session-selected: -1;
     callback refresh-recent-sessions();
     callback record-recent-session(string);
-    callback clear-recent-sessions();
     in-out property <bool> update-check-enabled: true;   // startup new-version check (#184)
     callback set-update-check-enabled(bool);       // apply + persist
     in-out property <bool> mcp-enabled: true;
@@ -2203,11 +2201,10 @@ export component AppWindow inherits Window {
                         y: (parent.height - self.height) / 2;
                         rows: root.recent-sessions;
                         has-history: root.has-recent-sessions;
-                        error: root.recent-session-error;
                         query <=> root.recent-session-query;
                         selected <=> root.recent-session-selected;
                         search-changed => { root.refresh-recent-sessions(); }
-                        clear-history => { root.clear-recent-sessions(); }
+                        new-connection => { root.new-session-clicked(); }
                         all-sessions => { root.pane-new-tab(pane.id); }
                         connect(id) => {
                             root.pane-focus(pane.id);

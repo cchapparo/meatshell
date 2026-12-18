@@ -792,7 +792,7 @@ fn quick_command_editor_drag_resizes_the_field() {
 }
 
 #[test]
-fn recent_quick_connect_lists_searches_and_clears_only_connection_history() {
+fn recent_quick_connect_opens_new_connection_and_lists_saved_history() {
     std::thread::spawn(|| {
         let (ui, surface, _) = host();
         let path = std::env::temp_dir().join(format!("quick-recent-{}.json", uuid::Uuid::new_v4()));
@@ -810,10 +810,34 @@ fn recent_quick_connect_lists_searches_and_clears_only_connection_history() {
             path.clone(),
             vec![first.clone(), second.clone(), unused],
         )));
-        let registry = Rc::new(WindowRegistry::default());
+        let registry = wire_fixture_sessions(&ui, store.clone(), Rc::new(VecModel::default()));
         registry.register(ui.as_weak());
         quick_connect::wire_recent(&ui, store.clone(), registry);
         assert_eq!(ui.get_recent_sessions().row_count(), 0);
+
+        ui.set_dock_central_w(1000.);
+        ui.set_dock_central_h(800.);
+        ui.set_panes(ModelRc::new(VecModel::from(vec![PaneInfo {
+            id: 0,
+            w: 1000.,
+            h: 800.,
+            focused: true,
+            ..Default::default()
+        }])));
+        settle(&surface);
+        let click = |x, y| {
+            let position = slint::LogicalPosition::new(x, ui.get_content_origin_y() + y);
+            let button = PointerEventButton::Left;
+            surface.dispatch_event(WindowEvent::PointerPressed { position, button });
+            surface.dispatch_event(WindowEvent::PointerReleased { position, button });
+        };
+        // New Connection is available even before the first successful login.
+        click(832., 187.);
+        assert!(ui.get_dialog_open());
+        assert!(!ui.get_dialog_editing());
+        assert!(ui.get_dialog_host().is_empty());
+        ui.invoke_session_dialog_cancel();
+        assert!(!ui.get_dialog_open());
 
         let editor = EditorWindow::new().unwrap();
         ui.set_terminals(ModelRc::new(VecModel::<TerminalState>::default()));
@@ -861,21 +885,9 @@ fn recent_quick_connect_lists_searches_and_clears_only_connection_history() {
         let opened = Rc::new(RefCell::new(Vec::new()));
         let actions = opened.clone();
         ui.on_connect_session(move |id| actions.borrow_mut().push(id));
-        ui.set_dock_central_w(1000.);
-        ui.set_dock_central_h(800.);
-        ui.set_panes(ModelRc::new(VecModel::from(vec![PaneInfo {
-            id: 0,
-            w: 1000.,
-            h: 800.,
-            focused: true,
-            ..Default::default()
-        }])));
         settle(&surface);
         // Focus the search field and use the panel's keyboard navigation.
-        let position = slint::LogicalPosition::new(350., ui.get_content_origin_y() + 224.);
-        let button = PointerEventButton::Left;
-        surface.dispatch_event(WindowEvent::PointerPressed { position, button });
-        surface.dispatch_event(WindowEvent::PointerReleased { position, button });
+        click(350., 224.);
         ui.set_recent_session_selected(0);
         key(&surface, Key::DownArrow);
         key(&surface, Key::Return);
@@ -884,10 +896,8 @@ fn recent_quick_connect_lists_searches_and_clears_only_connection_history() {
             &[SharedString::from(first.id.as_str())]
         );
 
-        let position = slint::LogicalPosition::new(350., ui.get_content_origin_y() + 306.);
         for _ in 0..2 {
-            surface.dispatch_event(WindowEvent::PointerPressed { position, button });
-            surface.dispatch_event(WindowEvent::PointerReleased { position, button });
+            click(350., 306.);
         }
         assert_eq!(
             opened.borrow().as_slice(),
@@ -897,18 +907,6 @@ fn recent_quick_connect_lists_searches_and_clears_only_connection_history() {
             ]
         );
 
-        ui.invoke_clear_recent_sessions();
-        assert_eq!(ui.get_recent_sessions().row_count(), 0);
-        assert!(!ui.get_has_recent_sessions());
-        let store = store.borrow();
-        assert_eq!(store.sessions().len(), 3);
-        assert_eq!(store.get(&first.id).unwrap().host, first.host);
-        assert!(store
-            .sessions()
-            .iter()
-            .all(|session| session.last_used.is_none()));
-        let disk: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert!(disk["sessions"][0]["last_used"].is_null());
         std::fs::remove_file(path).unwrap();
     })
     .join()

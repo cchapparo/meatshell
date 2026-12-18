@@ -612,8 +612,8 @@ msgstr "Search by name or host..."
 msgid "Search by name, host, or IP..."
 msgstr "Search by name, host, or IP..."
 
-msgid "Clear recent connections"
-msgstr "Clear recent connections"
+msgid "New connection"
+msgstr "New connection"
 
 msgid "Recent sessions"
 msgstr "Recent sessions"

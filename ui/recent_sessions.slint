@@ -87,6 +87,7 @@ export component RecentSessions inherits Rectangle {
                 }
                 Button {
                     text: @tr("New connection");
+                    primary: true;
                     clicked => { root.new-connection(); }
                 }
             }

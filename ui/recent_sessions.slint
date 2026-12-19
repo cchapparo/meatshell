@@ -33,7 +33,7 @@ component RecentColumns inherits HorizontalLayout {
 
 export component RecentSessions inherits Rectangle {
     in property <[SessionInfo]> rows;
-    in property <bool> has-history;
+    in property <bool> searching;
     in-out property <string> query;
     in-out property <int> selected: -1;
     callback search-changed();
@@ -93,7 +93,7 @@ export component RecentSessions inherits Rectangle {
             }
 
             search := LineEdit {
-                placeholder-text: @tr("Search by name, host, or IP...");
+                placeholder-text: @tr("Search all sessions by name, host, or IP...");
                 text <=> root.query;
                 edited => {
                     root.search-changed();
@@ -119,7 +119,7 @@ export component RecentSessions inherits Rectangle {
                         RecentColumns {
                             x: 0px;
                             width: sessions.visible-width;
-                            name: @tr("Recent sessions");
+                            name: root.searching ? @tr("Session name") : @tr("Recent sessions");
                             group: @tr("Session group");
                             host: @tr("Host");
                             user: @tr("User");
@@ -135,7 +135,7 @@ export component RecentSessions inherits Rectangle {
                         if root.rows.length == 0 : Text {
                             width: sessions.visible-width;
                             height: sessions.visible-height;
-                            text: root.has-history ? @tr("No matching sessions") : @tr("No recent connections");
+                            text: root.searching ? @tr("No matching sessions") : @tr("No recent connections");
                             color: Theme.text-muted;
                             font-size: Theme.fs-md;
                             horizontal-alignment: center;

@@ -379,12 +379,23 @@ pub(super) fn sync_sessions_to_model(store: &ConfigStore, model: &VecModel<Sessi
     sync_sessions_to_model_with_filter(store, model, "");
 }
 
-pub(super) fn recent_session_rows(store: &ConfigStore) -> Vec<SessionInfo> {
-    let mut rows: Vec<_> = build_session_rows(store.sessions(), &[], None, &[], "")
+/// Without a search, show history only. Search the full picker catalog otherwise,
+/// keeping recent matches first and the remaining matches in picker order.
+pub(super) fn home_session_rows(
+    store: &ConfigStore,
+    search: Option<impl Fn(&SessionInfo) -> bool>,
+) -> Vec<SessionInfo> {
+    let builtins = if search.is_some() {
+        quick_connect_builtin_sessions(store)
+    } else {
+        Vec::new()
+    };
+    let mut rows: Vec<_> = build_session_rows(store.sessions(), &[], None, &builtins, "")
         .into_iter()
+        .filter(|row| !row.id.is_empty() && search.as_ref().is_none_or(|matches| matches(row)))
         .filter_map(|row| {
-            let time = chrono::DateTime::parse_from_rfc3339(row.last_used.as_str()).ok()?;
-            Some((time, row))
+            let time = chrono::DateTime::parse_from_rfc3339(row.last_used.as_str()).ok();
+            (search.is_some() || time.is_some()).then_some((time, row))
         })
         .collect();
     rows.sort_by(|(left, _), (right, _)| right.cmp(left));

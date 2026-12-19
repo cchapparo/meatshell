@@ -100,9 +100,10 @@ pub(super) fn wire_recent(
             .and_then(|index| window.get_recent_sessions().row_data(index))
             .map(|row| row.id);
         let query = window.get_recent_session_query();
-        let mut rows = recent_session_rows(&config.borrow());
-        window.set_has_recent_sessions(!rows.is_empty());
-        rows.retain(matching_sessions(query.as_str()));
+        let query = query.trim();
+        let search = (!query.is_empty()).then(|| matching_sessions(query));
+        window.set_home_search_active(search.is_some());
+        let rows = home_session_rows(&config.borrow(), search);
         let next = selected
             .and_then(|id| rows.iter().position(|row| row.id == id))
             .or_else(|| (!rows.is_empty()).then_some(0));

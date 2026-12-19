@@ -612,6 +612,9 @@ msgstr "按名称或主机搜索..."
 msgid "Search by name, host, or IP..."
 msgstr "按名称、主机名或 IP 搜索..."
 
+msgid "Search all sessions by name, host, or IP..."
+msgstr "搜索全部会话（名称、主机名或 IP）..."
+
 msgid "New connection"
 msgstr "新建连接"
 

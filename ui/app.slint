@@ -889,7 +889,7 @@ export component AppWindow inherits Window {
     callback refresh-quick-connect();
     callback quick-connect-editor-finished(bool /* cancelled */);
     in property <[SessionInfo]> recent-sessions;
-    in property <bool> has-recent-sessions;
+    in property <bool> home-search-active;
     in-out property <string> recent-session-query;
     in-out property <int> recent-session-selected: -1;
     callback refresh-recent-sessions();
@@ -2200,7 +2200,7 @@ export component AppWindow inherits Window {
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
                         rows: root.recent-sessions;
-                        has-history: root.has-recent-sessions;
+                        searching: root.home-search-active;
                         query <=> root.recent-session-query;
                         selected <=> root.recent-session-selected;
                         search-changed => { root.refresh-recent-sessions(); }

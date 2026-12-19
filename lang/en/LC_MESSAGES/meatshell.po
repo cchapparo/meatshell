@@ -612,6 +612,9 @@ msgstr "Search by name or host..."
 msgid "Search by name, host, or IP..."
 msgstr "Search by name, host, or IP..."
 
+msgid "Search all sessions by name, host, or IP..."
+msgstr "Search all sessions by name, host, or IP..."
+
 msgid "New connection"
 msgstr "New connection"
 

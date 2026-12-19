@@ -805,10 +805,10 @@ fn recent_quick_connect_opens_new_connection_and_lists_saved_history() {
         };
         let first = session("Web", "192.0.2.18", "JP");
         let second = session("Web", "2001:db8::4", "Lab");
-        let unused = session("Spare", "203.0.113.8", "");
+        let unused = session("Spare Web", "203.0.113.8", "Backup");
         let store = Rc::new(RefCell::new(crate::config::fixture_store(
             path.clone(),
-            vec![first.clone(), second.clone(), unused],
+            vec![first.clone(), second.clone(), unused.clone()],
         )));
         let registry = wire_fixture_sessions(&ui, store.clone(), Rc::new(VecModel::default()));
         registry.register(ui.as_weak());
@@ -838,6 +838,27 @@ fn recent_quick_connect_opens_new_connection_and_lists_saved_history() {
         assert!(ui.get_dialog_host().is_empty());
         ui.invoke_session_dialog_cancel();
         assert!(!ui.get_dialog_open());
+
+        // The home search works before any login, independently of other filters.
+        ui.invoke_host_search_changed("192.0.2.18".into());
+        let search = |query: &str| {
+            ui.set_recent_session_query(query.into());
+            ui.invoke_refresh_recent_sessions();
+        };
+        search("missing.example.invalid");
+        assert!(ui.get_home_search_active());
+        assert_eq!(ui.get_recent_sessions().row_count(), 0);
+        assert_eq!(ui.get_recent_session_selected(), -1);
+        for query in ["  sPaRe  ", "203.0.113", "root@203.0.113.8:22"] {
+            search(query);
+            assert_eq!(ui.get_recent_sessions().row_count(), 1);
+            let row = ui.get_recent_sessions().row_data(0).unwrap();
+            assert_eq!(row.id, unused.id.as_str());
+            assert_eq!(row.group, "Backup");
+        }
+        search("   ");
+        assert!(!ui.get_home_search_active());
+        assert_eq!(ui.get_recent_sessions().row_count(), 0);
 
         let editor = EditorWindow::new().unwrap();
         ui.set_terminals(ModelRc::new(VecModel::<TerminalState>::default()));
@@ -871,16 +892,15 @@ fn recent_quick_connect_opens_new_connection_and_lists_saved_history() {
         let disk: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert!(disk["sessions"][0]["last_used"].is_string());
 
-        ui.set_recent_session_query("root@[2001:0db8::4]:22".into());
-        ui.invoke_refresh_recent_sessions();
+        search("root@[2001:0db8::4]:22");
         assert_eq!(ui.get_recent_sessions().row_count(), 1);
         assert_eq!(
             ui.get_recent_sessions().row_data(0).unwrap().id,
             second.id.as_str()
         );
-        ui.set_recent_session_query("web".into());
-        ui.invoke_refresh_recent_sessions();
-        assert_eq!(ui.get_recent_sessions().row_count(), 2);
+        search("web");
+        let matches: Vec<_> = ui.get_recent_sessions().iter().map(|row| row.id).collect();
+        assert_eq!(matches, [second.id.as_str(), first.id.as_str(), unused.id.as_str()]);
 
         let opened = Rc::new(RefCell::new(Vec::new()));
         let actions = opened.clone();
@@ -906,6 +926,14 @@ fn recent_quick_connect_opens_new_connection_and_lists_saved_history() {
                 SharedString::from(second.id.as_str()),
             ]
         );
+
+        search("203.0.113.8");
+        key(&surface, Key::Return);
+        assert_eq!(opened.borrow().last().unwrap().as_str(), unused.id.as_str());
+        search("");
+        assert!(!ui.get_home_search_active());
+        assert_eq!(ui.get_recent_sessions().row_count(), 2);
+        assert_eq!(ui.get_recent_sessions().row_data(0).unwrap().id, second.id.as_str());
 
         std::fs::remove_file(path).unwrap();
     })

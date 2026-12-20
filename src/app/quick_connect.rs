@@ -195,12 +195,63 @@ fn restore_geometry(
     ));
 }
 
+#[cfg(windows)]
+fn install_picker_chrome(picker: &QuickConnectWindow) {
+    use i_slint_backend_winit::{winit::event::WindowEvent, EventResult};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use windows::Win32::{
+        Foundation::HWND, Graphics::Dwm::DwmExtendFrameIntoClientArea, UI::Controls::MARGINS,
+    };
+
+    // Slint can recreate the native window after hide/show. Apply once per
+    // HWND and again on maximize/restore, never on every resize while dragging.
+    let mut applied = None;
+    picker.window().on_winit_window_event(move |window, event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            applied = None;
+        } else if applied.is_none()
+            || matches!(event, WindowEvent::Resized(_) | WindowEvent::Focused(true))
+        {
+            window.with_winit_window(|native| {
+                let Ok(handle) = native.window_handle() else {
+                    return;
+                };
+                let RawWindowHandle::Win32(h) = handle.as_raw() else {
+                    return;
+                };
+                let maximized = native.is_maximized();
+                if applied == Some((h.hwnd, maximized)) {
+                    return;
+                }
+                applied = Some((h.hwnd, maximized));
+
+                // Ask DWM for a shadow without winit's non-client strip, which
+                // can shift hit testing on Windows 10 (#193).
+                let edge = if maximized { 0 } else { 1 };
+                let margins = MARGINS {
+                    cxLeftWidth: edge,
+                    cxRightWidth: edge,
+                    cyTopHeight: edge,
+                    cyBottomHeight: edge,
+                };
+                // SAFETY: the borrowed Win32 window and margins live through this call.
+                let hwnd = HWND(h.hwnd.get() as _);
+                if let Err(err) = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) } {
+                    tracing::warn!("quick connect window shadow: {err}");
+                }
+            });
+        }
+        EventResult::Propagate
+    });
+}
+
 fn show_picker(picker: &QuickConnectWindow) {
     if !picker.window().is_visible() {
         if let Err(e) = picker.show() {
             tracing::warn!("show quick connect: {e}");
             return;
         }
+        apply_window_chrome(picker.window());
     }
     picker.window().with_winit_window(|native| {
         native.set_minimized(false);
@@ -216,6 +267,9 @@ pub(super) fn wire(
     sessions: Rc<VecModel<SessionInfo>>,
 ) {
     picker.set_is_mac(cfg!(target_os = "macos"));
+    picker.set_is_windows(cfg!(windows));
+    #[cfg(windows)]
+    install_picker_chrome(picker);
     let weak = picker.as_weak();
     picker.on_win_drag(move || drag_native_window(&weak));
     let weak = picker.as_weak();

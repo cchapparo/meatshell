@@ -42,6 +42,7 @@ component Columns inherits HorizontalLayout {
 export component QuickConnectWindow inherits Window {
     in property <bool> lang-en;
     in property <bool> is-mac;
+    in property <bool> is-windows;
     no-frame: !root.is-mac;
     callback win-drag();
     callback win-resize(int);
@@ -379,6 +380,10 @@ export component QuickConnectWindow inherits Window {
                 }
             }
         }
+    }
+    if root.is-windows && !root.maximized : Rectangle {
+        border-width: 1px;
+        border-color: Theme.border-subtle;
     }
     if !root.is-mac && !root.maximized : WindowResizeEdges {
         win-resize(dir) => { root.win-resize(dir); }

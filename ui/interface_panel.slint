@@ -527,6 +527,9 @@ export component InterfacePanel inherits Rectangle {
     in property <float> ui-scale;
     in-out property <bool> sftp-follow-cd;
     in-out property <bool> editor-embedded;
+    in property <bool> tray-available;
+    in property <bool> close-to-tray: true;
+    callback set-close-to-tray(bool);
     in-out property <bool> collapse-sidebar-default;
     in-out property <bool> collapse-sftp-default;
     in-out property <bool> sync-upload-enabled;
@@ -736,7 +739,7 @@ export component InterfacePanel inherits Rectangle {
                     clicked => { root.ifd-page = "agents"; }
                 }
                 NavItem {
-                    icon: "\u{E5CB}"; label: root.lang-en ? "Sidebars" : "侧栏";
+                    icon: "\u{E5CB}"; label: root.tray-available ? (root.lang-en ? "Window & sidebars" : "窗口与侧栏") : (root.lang-en ? "Sidebars" : "侧栏");
                     active: root.ifd-page == "sidebar";
                     clicked => { root.ifd-page = "sidebar"; }
                 }
@@ -1879,6 +1882,18 @@ export component InterfacePanel inherits Rectangle {
                 padding-top: 14px;
                 spacing: 0;
                 alignment: start;
+                if root.tray-available : SectionHeader { text: root.lang-en ? "WINDOW" : "窗口"; height: 24px; }
+                if root.tray-available : SettingRow {
+                    label: root.lang-en ? "Minimize to tray on close" : "关闭时最小化到托盘";
+                    desc: root.lang-en
+                        ? "Click × to keep sessions running in the background. Choose Quit from the tray menu to exit."
+                        : "点击主窗口 × 后，会话在后台继续运行。要完全退出，请右键托盘图标，选择「退出」。";
+                    show-divider: false;
+                    Switch {
+                        on: root.close-to-tray;
+                        toggled(v) => { root.set-close-to-tray(v); }
+                    }
+                }
                 SectionHeader { text: root.lang-en ? "SIDEBARS" : "侧栏"; height: 24px; }
                 SettingRow {
                     label: root.lang-en ? "Collapse the resource panel by default" : "默认收起资源视图面板";

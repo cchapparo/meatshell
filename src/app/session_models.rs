@@ -399,6 +399,16 @@ pub(super) fn home_session_rows(
         })
         .collect();
     rows.sort_by(|(left, _), (right, _)| right.cmp(left));
+    if !store.cache.recent_session_order.is_empty() {
+        let rank: std::collections::HashMap<_, _> = store
+            .cache
+            .recent_session_order
+            .iter()
+            .enumerate()
+            .map(|(index, id)| (id.as_str(), index))
+            .collect();
+        rows.sort_by_key(|(_, row)| rank.get(row.id.as_str()).copied().unwrap_or(usize::MAX));
+    }
     rows.into_iter().map(|(_, row)| row).collect()
 }
 

@@ -243,6 +243,9 @@ pub struct ConfigFile {
     /// Recent commands sent from the command box, oldest first, capped (#55).
     #[serde(default)]
     pub command_history: Vec<String>,
+    /// Older profiles hide the main window on title-bar close when a tray exists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub close_to_tray: Option<bool>,
     /// Collapse the left resource sidebar on startup (#78).
     #[serde(default)]
     pub collapse_sidebar_default: bool,
@@ -309,6 +312,9 @@ pub struct ConfigFile {
     pub welcome_as_sidebar: bool,
     #[serde(default)]
     pub quick_connect: QuickConnectPreferences,
+    /// Optional manual ordering of the home list, independent of session groups.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recent_session_order: Vec<String>,
     /// Width (logical px) of the welcome/session sidebar when docked (v0.5).
     #[serde(default)]
     pub welcome_sidebar_width: f32,

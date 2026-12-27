@@ -425,12 +425,12 @@ pub(super) fn install_window_event_hook(
                         // Native close requests can come from the OS shutdown
                         // manager. On desktop platforms with our custom X,
                         // only that explicit button hides to the tray.
-                        if cfg!(target_os = "macos") && tray::available() {
-                            if let Some(win) = weak.upgrade() {
+                        if cfg!(target_os = "macos") {
+                            if let Some(win) = weak.upgrade().filter(tray::should_hide) {
                                 save_layout(&win, &ev_store, &ev_ds);
                                 tray::hide_window(&ev_core, window_id, &win);
+                                return EventResult::PreventDefault;
                             }
-                            return EventResult::PreventDefault;
                         }
                         // Confirm before closing if there are open session tabs (#88),
                         // so a stray double-click on the title-bar icon / X / Alt+F4

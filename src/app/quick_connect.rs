@@ -65,6 +65,13 @@ fn refresh(picker: &QuickConnectWindow, sessions: &VecModel<SessionInfo>, prefer
         .iter()
         .position(|row| row.id == preferred)
         .or_else(|| (!rows.is_empty()).then_some(0));
+    picker.set_move_groups(move_groups(&groups));
+    picker.set_groups(ModelRc::from(groups.as_slice()));
+    picker.set_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
+    picker.invoke_choose(selected.map(|index| index as i32).unwrap_or(-1));
+}
+
+fn move_groups(groups: &[SharedString]) -> ModelRc<SharedString> {
     let mut destinations = vec![SharedString::from("default")];
     destinations.extend(
         groups
@@ -72,10 +79,7 @@ fn refresh(picker: &QuickConnectWindow, sessions: &VecModel<SessionInfo>, prefer
             .filter(|g| !g.is_empty() && !is_reserved_session_group(g) && g.as_str() != "agents")
             .cloned(),
     );
-    picker.set_move_groups(ModelRc::from(destinations.as_slice()));
-    picker.set_groups(ModelRc::from(groups.as_slice()));
-    picker.set_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
-    picker.invoke_choose(selected.map(|index| index as i32).unwrap_or(-1));
+    ModelRc::from(destinations.as_slice())
 }
 
 fn selected_id(picker: &QuickConnectWindow) -> SharedString {
@@ -93,11 +97,17 @@ pub(super) fn wire_recent(
 ) {
     let owner = main.as_weak();
     let config = store.clone();
+    // Keep the model bound to every home pane alive while the picker edits a session.
+    let home = Rc::new(VecModel::<SessionInfo>::default());
+    main.set_recent_sessions(ModelRc::from(home.clone()));
     main.on_refresh_recent_sessions(move || {
         let Some(window) = owner.upgrade() else { return };
+        window.invoke_dismiss_recent_menu();
+        let groups: Vec<_> = session_groups_model(&config.borrow()).iter().collect();
+        window.set_recent_move_groups(move_groups(&groups));
         let selected = usize::try_from(window.get_recent_session_selected())
             .ok()
-            .and_then(|index| window.get_recent_sessions().row_data(index))
+            .and_then(|index| home.row_data(index))
             .map(|row| row.id);
         let query = window.get_recent_session_query();
         let query = query.trim();
@@ -107,8 +117,55 @@ pub(super) fn wire_recent(
         let next = selected
             .and_then(|id| rows.iter().position(|row| row.id == id))
             .or_else(|| (!rows.is_empty()).then_some(0));
-        window.set_recent_sessions(ModelRc::new(VecModel::from(rows)));
+        // Notify existing delegates of field changes even when the IDs and order
+        // stay the same. Reset only when the filter changes the number of rows.
+        if home.row_count() == rows.len() {
+            for (index, row) in rows.into_iter().enumerate() {
+                if home.row_data(index).as_ref() != Some(&row) {
+                    home.set_row_data(index, row);
+                }
+            }
+        } else {
+            home.set_vec(rows);
+        }
         window.set_recent_session_selected(next.map_or(-1, |index| index as i32));
+        window.window().request_redraw();
+    });
+
+    let owner = main.as_weak();
+    let config = store.clone();
+    let windows = registry.clone();
+    main.on_reorder_recent(move |id, direction| {
+        let Some(window) = owner.upgrade() else { return };
+        if window.get_home_search_active() || !matches!(direction, -1 | 1) {
+            return;
+        }
+        let mut order: Vec<_> = window
+            .get_recent_sessions()
+            .iter()
+            .map(|row| row.id.to_string())
+            .collect();
+        let Some(index) = order.iter().position(|entry| entry == id.as_str()) else {
+            return;
+        };
+        let Some(other) = index.checked_add_signed(direction as isize).filter(|&i| i < order.len()) else {
+            return;
+        };
+        order.swap(index, other);
+        {
+            let mut store = config.borrow_mut();
+            let previous = std::mem::replace(&mut store.cache.recent_session_order, order);
+            if let Err(error) = store.save() {
+                store.cache.recent_session_order = previous;
+                tracing::warn!("save recent order: {error:#}");
+                return;
+            }
+        }
+        windows.for_each(|weak| {
+            if let Some(window) = weak.upgrade() {
+                window.invoke_refresh_recent_sessions();
+            }
+        });
     });
 
     main.on_record_recent_session(move |id| {

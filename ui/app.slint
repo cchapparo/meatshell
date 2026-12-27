@@ -36,6 +36,7 @@ import { InterfacePanel, OutputRuleItem, WslProfileInfo, CustomAgentInfo, Update
 // Re-export so `slint::include_modules!` generates the detached Rust window types.
 import { WindowTitleBar, WindowResizeEdges } from "window_chrome.slint";
 import { QuickConnectWindow } from "quick_connect_window.slint";
+import { SessionActions } from "session_actions.slint";
 import { RecentSessions } from "recent_sessions.slint";
 export { ProcWindow, SystemInfoWindow, EditorWindow, QuickConnectWindow }
 import { ComboBox, SpinBox, LineEdit, Button, ScrollView, CheckBox, Palette } from "std-widgets.slint";
@@ -881,6 +882,9 @@ export component AppWindow inherits Window {
         root.dock-layout-changed();
     }
     // Collapse-by-default settings + shared SFTP collapse state (#78).
+    in property <bool> tray-available;
+    in property <bool> close-to-tray: true;
+    callback set-close-to-tray(bool);
     in-out property <bool> collapse-sidebar-default: false;
     callback set-collapse-sidebar-default(bool);   // apply + persist
     // Render the welcome/session list as a left sidebar instead of a tab (v0.5).
@@ -893,6 +897,10 @@ export component AppWindow inherits Window {
     in-out property <string> recent-session-query;
     in-out property <int> recent-session-selected: -1;
     callback refresh-recent-sessions();
+    callback reorder-recent(string, int);
+    in property <[string]> recent-move-groups;
+    property <int> recent-focus-request;
+    public function dismiss-recent-menu() { recent-actions.dismiss-menu(); }
     callback record-recent-session(string);
     in-out property <bool> update-check-enabled: true;   // startup new-version check (#184)
     callback set-update-check-enabled(bool);       // apply + persist
@@ -2204,6 +2212,13 @@ export component AppWindow inherits Window {
                         query <=> root.recent-session-query;
                         selected <=> root.recent-session-selected;
                         search-changed => { root.refresh-recent-sessions(); }
+                        focus-request: root.recent-focus-request;
+                        can-focus: pane.focused && root.active-modal == ModalKind.none && recent-actions.rename-id == "";
+                        context-menu(row, px, py) => {
+                            root.pane-focus(pane.id);
+                            recent-actions.open-menu("sessions", row.id, row.group, px, py);
+                        }
+                        rename-selected => { recent-actions.begin-rename(); }
                         new-connection => { root.new-session-clicked(); }
                         all-sessions => { root.pane-new-tab(pane.id); }
                         connect(id) => {
@@ -3011,6 +3026,26 @@ export component AppWindow inherits Window {
             root.download-open = false;
             root.interface-start-page = "update";
             root.interface-open = true;
+        }
+    }
+
+    recent-actions := SessionActions {
+        lang-en: root.lang-en;
+        is-mac: root.is-mac;
+        current: root.recent-sessions[root.recent-session-selected];
+        move-groups: root.recent-move-groups;
+        can-up: !root.home-search-active && root.recent-session-selected > 0;
+        can-down: !root.home-search-active && root.recent-session-selected + 1 < root.recent-sessions.length;
+        restore-focus => { root.recent-focus-request += 1; }
+        rename-session(id, name) => { return root.rename-saved-session(id, name); }
+        menu-action(action, id, group) => {
+            if action == "connect" { root.connect-session(id); }
+            else if action == "edit" { root.edit-session(id); }
+            else if action == "copy-address" { root.copy-text(self.current.host); }
+            else if action == "duplicate" { root.duplicate-session(id); }
+            else if action == "move" { root.move-session(id, group); }
+            else if action == "up" || action == "down" { root.reorder-recent(id, action == "up" ? -1 : 1); }
+            else if action == "delete" { root.remove-session(id); }
         }
     }
 
@@ -5349,6 +5384,9 @@ export component AppWindow inherits Window {
                     ui-scale: root.ui-scale;
                     sftp-follow-cd <=> root.sftp-follow-cd;
                     editor-embedded <=> root.editor-embedded;
+                    tray-available: root.tray-available;
+                    close-to-tray: root.close-to-tray;
+                    set-close-to-tray(v) => { root.set-close-to-tray(v); }
                     collapse-sidebar-default <=> root.collapse-sidebar-default;
                     collapse-sftp-default <=> root.collapse-sftp-default;
                     sync-upload-enabled <=> root.sync-upload-enabled;

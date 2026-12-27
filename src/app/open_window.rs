@@ -180,6 +180,7 @@ pub(super) fn open_window(
 
     // Interface setting: collapse the sidebars by default (#78). Seed the
     wire_layout_prefs(&ctx);
+    tray::wire_preference(&window, store.clone(), registry.clone());
 
     wire_webdav_upload(&ctx);
     wire_terminal_settings(&ctx);

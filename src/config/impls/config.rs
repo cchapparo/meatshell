@@ -727,6 +727,7 @@ impl ConfigStore {
 
     pub fn remove(&mut self, id: &str) {
         self.cache.sessions.retain(|s| s.id != id);
+        self.cache.recent_session_order.retain(|entry| entry != id);
         self.cache.sftp_places.remove(id);
     }
 
@@ -767,11 +768,22 @@ impl ConfigStore {
         let Some(index) = self.cache.sessions.iter().position(|session| session.id == id) else {
             return Ok(false);
         };
+        // A new connection returns to the top without disturbing other manual positions.
+        let order = &mut self.cache.recent_session_order;
+        let old_order = (!order.is_empty()).then(|| {
+            let previous = order.clone();
+            order.retain(|entry| entry != id);
+            order.insert(0, id.to_owned());
+            previous
+        });
         let previous = self.cache.sessions[index]
             .last_used
             .replace(chrono::Utc::now().to_rfc3339());
         if let Err(error) = self.save() {
             self.cache.sessions[index].last_used = previous;
+            if let Some(order) = old_order {
+                self.cache.recent_session_order = order;
+            }
             return Err(error);
         }
         Ok(true)

@@ -21,6 +21,35 @@ pub(super) fn available() -> bool {
     AVAILABLE.with(Cell::get)
 }
 
+pub(super) fn wire_preference(
+    window: &AppWindow,
+    store: Rc<RefCell<ConfigStore>>,
+    registry: Rc<WindowRegistry<slint::Weak<AppWindow>>>,
+) {
+    window.set_tray_available(available());
+    window.set_close_to_tray(store.borrow().cache.close_to_tray.unwrap_or(true));
+    window.on_set_close_to_tray(move |enabled| {
+        {
+            let mut store = store.borrow_mut();
+            let previous = store.cache.close_to_tray.replace(enabled);
+            if let Err(error) = store.save() {
+                store.cache.close_to_tray = previous;
+                tracing::warn!("save close-to-tray preference: {error:#}");
+                return;
+            }
+        }
+        registry.for_each(|weak| {
+            if let Some(window) = weak.upgrade() {
+                window.set_close_to_tray(enabled);
+            }
+        });
+    });
+}
+
+pub(super) fn should_hide(window: &AppWindow) -> bool {
+    window.get_tray_available() && window.get_close_to_tray()
+}
+
 pub(super) fn clear() {
     AVAILABLE.with(|state| state.set(false));
 }
@@ -143,6 +172,12 @@ pub(super) fn install(core: Rc<AppCore>) -> slint::Timer {
                     Ok(value) => {
                         tray = Some(value);
                         AVAILABLE.with(|state| state.set(true));
+                        // The first window is created before the tray timer runs.
+                        core.registry.for_each(|weak| {
+                            if let Some(window) = weak.upgrade() {
+                                window.set_tray_available(true);
+                            }
+                        });
                     }
                     Err(error) => tracing::warn!("system tray unavailable: {error:#}"),
                 }

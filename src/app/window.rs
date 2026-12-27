@@ -596,7 +596,7 @@ pub(super) fn wire_window_controls(
         let wc_core = core.clone();
         window.on_win_close(move || {
             if let Some(w) = weak.upgrade() {
-                if tray::available() {
+                if tray::should_hide(&w) {
                     save_layout(&w, &wc_store, &wc_ds);
                     tray::hide_window(&wc_core, window_id, &w);
                     return;

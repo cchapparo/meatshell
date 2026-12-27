@@ -1,11 +1,9 @@
-import { ModalLayer } from "modal.slint";
-import { ContextMenuItem, ContextMenuSeparator, SessionIcon } from "widgets.slint";
+import { SessionActions } from "session_actions.slint";
+import { SessionIcon } from "widgets.slint";
 import { WindowTitleBar, WindowResizeEdges } from "window_chrome.slint";
 import { Theme, ThemePalette } from "theme.slint";
 import { SessionInfo } from "welcome.slint";
 import { Button, LineEdit, ScrollView, Palette } from "std-widgets.slint";
-
-struct PickerAction { label: string, action: string, available: bool }
 
 component CellText inherits Text {
     color: Theme.text-primary;
@@ -76,84 +74,8 @@ export component QuickConnectWindow inherits Window {
     callback rename-session(string, string) -> string;
     in-out property <string> rename-id;
     in-out property <string> rename-value;
-    property <string> rename-error;
-    function begin-rename() {
-        if root.selected < 0 || root.current.id == "" || root.current.builtin { return; }
-        root.rename-value = root.current.name;
-        root.rename-error = "";
-        root.rename-id = root.current.id;
-    }
-    function finish-rename() {
-        root.rename-error = root.rename-session(root.rename-id, root.rename-value);
-        if root.rename-error == "" { root.rename-id = ""; search.focus(); }
-    }
     callback menu-action(string, string, string);
-    property <string> menu-page;
-    property <string> target-id;
-    property <string> target-group;
-    property <length> menu-x;
-    property <length> menu-y;
-    property <int> menu-index;
-    property <int> move-action-index;
-    property <bool> group-editable: root.target-group != "" && root.target-group != "default"
-        && root.target-group != "system" && root.target-group != "agents";
-    property <[PickerAction]> actions: root.menu-page == "groups" ? [
-        {label: @tr("New group"), action: "new-group", available: true},
-        {label: @tr("Edit group"), action: "edit-group", available: root.group-editable},
-        {label: @tr("Delete group"), action: "delete-group", available: root.group-editable && root.group-empty(root.target-group)}
-    ] : [
-        {label: @tr("Connect"), action: "connect", available: true},
-        {label: @tr("Edit"), action: "edit", available: true},
-        {label: @tr("Rename") + "   F2", action: "rename", available: true},
-        {label: @tr("Copy address"), action: "copy-address", available: root.current.host != "" && root.current.serial-detail == ""},
-        {label: @tr("Duplicate"), action: "duplicate", available: true},
-        {label: @tr("Move to") + "  ›", action: "destinations", available: true},
-        {label: root.lang-en ? "Move up" : "上移", action: "up", available: root.query == "" && root.selected > 0 && root.rows[root.selected - 1].group == root.target-group},
-        {label: root.lang-en ? "Move down" : "下移", action: "down", available: root.query == "" && root.selected + 1 < root.rows.length && root.rows[root.selected + 1].group == root.target-group},
-        {label: @tr("Delete"), action: "delete", available: true}
-    ];
-    property <int> menu-count: root.menu-page == "destinations" ? root.move-groups.length + 1 : root.actions.length;
-    property <length> menu-row-height: 28px * Theme.ui-scale;
-    pure function menu-item-top(index: int) -> length {
-        return index * root.menu-row-height
-            + (root.menu-page == "sessions" && index > 0 ? 1px : 0px)
-            + (root.menu-page != "destinations" && index >= root.menu-count - 1 ? 1px : 0px);
-    }
-    property <length> menu-content-height: root.menu-item-top(root.menu-count);
-    function reveal-menu-item() {
-        let top = root.menu-item-top(root.menu-index);
-        menu-scroll.content-y = clamp(menu-scroll.content-y, -top, min(0px, menu-scroll.visible-height - top - root.menu-row-height));
-    }
-    function open-menu(page: string, id: string, group: string, px: length, py: length) {
-        root.target-id = id; root.target-group = group;
-        root.menu-x = px; root.menu-y = py; root.menu-index = 0;
-        root.menu-page = page;
-        menu-scroll.content-y = 0px;
-        menu-overlay.focus();
-    }
-    public function dismiss-menu() {
-        if root.menu-page != "" { root.menu-page = ""; search.focus(); }
-    }
-    function run-menu(index: int) {
-        let moving = root.menu-page == "destinations";
-        if index < 0 || index >= root.menu-count { return; }
-        if moving && index == 0 {
-            root.menu-page = "sessions"; root.menu-index = root.move-action-index; menu-scroll.content-y = 0px;
-            root.reveal-menu-item();
-            return;
-        }
-        let action = moving ? "move" : root.actions[index].action;
-        let group = moving ? root.move-groups[index - 1] : root.target-group;
-        if moving ? group == root.target-group : !root.actions[index].available { return; }
-        if action == "destinations" {
-            root.move-action-index = index;
-            root.menu-page = action; root.menu-index = 0; menu-scroll.content-y = 0px; return;
-        }
-        let id = root.target-id;
-        root.dismiss-menu();
-        if action == "rename" { root.begin-rename(); }
-        else { root.menu-action(action, id, action == "new-group" ? "" : group); }
-    }
+    public function dismiss-menu() { actions.dismiss-menu(); }
     public function focus-search() { search.focus(); }
     public function choose(index: int) {
         root.selected = index;
@@ -167,7 +89,7 @@ export component QuickConnectWindow inherits Window {
         enabled: root.rename-id == "";
         forward-focus: search;
         capture-key-pressed(e) => {
-            if e.text == Key.F2 { root.begin-rename(); accept }
+            if e.text == Key.F2 { actions.begin-rename(); accept }
             else if e.text == Key.Escape { root.close-window(); accept }
             else if (e.text == Key.UpArrow || e.text == Key.DownArrow) && root.rows.length > 0 {
                 root.choose(clamp(root.selected + (e.text == Key.UpArrow ? -1 : 1), 0, root.rows.length - 1)); accept
@@ -228,7 +150,7 @@ export component QuickConnectWindow inherits Window {
                                     clicked => { root.group = g; root.query = ""; root.refresh(); search.focus(); }
                                     pointer-event(e) => {
                                         if e.kind == PointerEventKind.down && e.button == PointerEventButton.right {
-                                            root.open-menu("groups", "", g,
+                                            actions.open-menu("groups", "", g,
                                                 self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                                         }
                                     }
@@ -281,7 +203,7 @@ export component QuickConnectWindow inherits Window {
                                 pointer-event(e) => {
                                     if e.kind == PointerEventKind.down && e.button == PointerEventButton.right && !row.builtin {
                                         root.selected = i;
-                                        root.open-menu("sessions", row.id, row.group,
+                                        actions.open-menu("sessions", row.id, row.group,
                                             self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
                                     }
                                 }
@@ -300,86 +222,19 @@ export component QuickConnectWindow inherits Window {
             }
         }
     }
-    menu-overlay := FocusScope {
-        visible: root.menu-page != "";
-        key-pressed(e) => {
-            if e.text == Key.Escape { root.dismiss-menu(); }
-            else if e.text == Key.Return || e.text == " " { root.run-menu(root.menu-index); }
-            else if e.text == Key.RightArrow && root.menu-page == "sessions" && root.actions[root.menu-index].action == "destinations" { root.run-menu(root.menu-index); }
-            else if e.text == Key.LeftArrow && root.menu-page == "destinations" { root.run-menu(0); }
-            else if e.text == Key.DownArrow || e.text == Key.UpArrow {
-                root.menu-index = mod(root.menu-index + (e.text == Key.DownArrow ? 1 : root.menu-count - 1), root.menu-count);
-                root.reveal-menu-item();
-            }
-            accept
-        }
-        TouchArea {
-            pointer-event(e) => { if e.kind == PointerEventKind.down { root.dismiss-menu(); } }
-        }
-        Rectangle {
-            width: min(176px * Theme.ui-scale, root.width - 8px);
-            height: min(root.menu-content-height + 8px, root.height - 12px);
-            x: clamp(root.menu-x, 4px, root.width - self.width - 4px);
-            y: clamp(root.menu-y, 4px, root.height - self.height - 4px);
-            background: Theme.popup-bg; border-color: Theme.border-strong;
-            border-width: 1px; border-radius: Theme.radius-sm;
-            drop-shadow-blur: 12px; drop-shadow-color: #00000060;
-            TouchArea {}
-            menu-scroll := ScrollView {
-                x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
-                horizontal-scrollbar-policy: always-off;
-                content-width: self.visible-width;
-                content-height: max(self.visible-height, root.menu-content-height);
-                if root.menu-page != "destinations" : VerticalLayout {
-                    alignment: start;
-                    for item[i] in root.actions : VerticalLayout {
-                        if (root.menu-page == "sessions" && i == 1) || i == root.actions.length - 1 : ContextMenuSeparator {}
-                        ContextMenuItem {
-                            label: item.label; available: item.available;
-                            destructive: item.action == "delete" || item.action == "delete-group";
-                            selected: root.menu-index == i;
-                            highlight => { root.menu-index = i; }
-                            activate => { root.run-menu(i); }
-                        }
-                    }
-                }
-                if root.menu-page == "destinations" : VerticalLayout {
-                    alignment: start;
-                    ContextMenuItem {
-                        label: @tr("Move to"); glyph: "\u{E5C4}"; selected: root.menu-index == 0;
-                        highlight => { root.menu-index = 0; } activate => { root.run-menu(0); }
-                    }
-                    for dest[i] in root.move-groups : ContextMenuItem {
-                        label: dest; available: dest != root.target-group;
-                        selected: root.menu-index == i + 1;
-                        highlight => { root.menu-index = i + 1; } activate => { root.run-menu(i + 1); }
-                    }
-                }
-            }
-        }
-    }
-    if root.rename-id != "" : ModalLayer {
-        is-open: root.rename-id != ""; is-mac: root.is-mac;
-        cancel-requested => { root.rename-id = ""; search.focus(); }
-        focus-initial => { name-input.focus(); name-input.select-all(); }
-        Rectangle {
-            width: min(340px, parent.width - 24px); height: form.preferred-height;
-            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-            background: Theme.popup-bg; border-color: Theme.border-strong;
-            border-width: 1px; border-radius: Theme.radius-md;
-            TouchArea {}
-            form := VerticalLayout {
-                padding: 16px; spacing: 10px;
-                Text { text: root.lang-en ? "Rename session" : "重命名会话"; color: Theme.text-primary; font-weight: 700; }
-                name-input := LineEdit { text <=> root.rename-value; accepted => { root.finish-rename(); } }
-                if root.rename-error != "" : Text { text: root.rename-error; color: Theme.danger; wrap: word-wrap; }
-                HorizontalLayout {
-                    alignment: end; spacing: 8px;
-                    Button { text: @tr("Cancel"); clicked => { root.rename-id = ""; search.focus(); } }
-                    Button { text: @tr("Save"); primary: true; clicked => { root.finish-rename(); } }
-                }
-            }
-        }
+    actions := SessionActions {
+        lang-en: root.lang-en;
+        is-mac: root.is-mac;
+        current: root.current;
+        move-groups: root.move-groups;
+        can-up: root.query == "" && root.selected > 0 && root.rows[root.selected - 1].group == root.current.group;
+        can-down: root.query == "" && root.selected + 1 < root.rows.length && root.rows[root.selected + 1].group == root.current.group;
+        group-empty(g) => { return root.group-empty(g); }
+        restore-focus => { search.focus(); }
+        rename-id <=> root.rename-id;
+        rename-value <=> root.rename-value;
+        rename-session(id, name) => { return root.rename-session(id, name); }
+        menu-action(action, id, group) => { root.menu-action(action, id, group); }
     }
     if root.is-windows && !root.maximized : Rectangle {
         border-width: 1px;

@@ -37,6 +37,11 @@ export component RecentSessions inherits Rectangle {
     in-out property <string> query;
     in-out property <int> selected: -1;
     callback search-changed();
+    callback context-menu(SessionInfo, length, length);
+    callback rename-selected();
+    in property <int> focus-request;
+    in property <bool> can-focus;
+    changed focus-request => { if root.can-focus { search.focus(); } }
     callback new-connection();
     callback all-sessions();
     callback connect(string);
@@ -63,7 +68,10 @@ export component RecentSessions inherits Rectangle {
     FocusScope {
         forward-focus: search;
         capture-key-pressed(event) => {
-            if (event.text == Key.UpArrow || event.text == Key.DownArrow) && root.rows.length > 0 {
+            if event.text == Key.F2 && root.can-connect && !root.rows[root.selected].builtin {
+                root.rename-selected();
+                accept
+            } else if (event.text == Key.UpArrow || event.text == Key.DownArrow) && root.rows.length > 0 {
                 root.selected = clamp(root.selected + (event.text == Key.UpArrow ? -1 : 1), 0, root.rows.length - 1);
                 root.reveal-selection();
                 accept
@@ -106,7 +114,8 @@ export component RecentSessions inherits Rectangle {
             Rectangle {
                 vertical-stretch: 1;
                 background: Theme.bg-panel;
-                border-radius: Theme.radius-sm;
+                // A rounded clip makes FemtoVG resample the entire table at fractional DPI.
+                // Keep the clip rectangular so text and icons render directly.
                 border-width: 1px;
                 border-color: Theme.border-subtle;
                 clip: true;
@@ -162,6 +171,13 @@ export component RecentSessions inherits Rectangle {
                             hit := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => { root.selected = i; search.focus(); }
+                                pointer-event(e) => {
+                                    if e.kind == PointerEventKind.down && e.button == PointerEventButton.right && !row.builtin {
+                                        root.selected = i;
+                                        root.context-menu(row, self.absolute-position.x + self.mouse-x,
+                                            self.absolute-position.y + self.mouse-y);
+                                    }
+                                }
                                 double-clicked => { root.connect(row.id); }
                             }
                         }

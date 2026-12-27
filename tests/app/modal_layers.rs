@@ -392,6 +392,7 @@ fn wire_fixture_sessions(
             super::session_callbacks::sync_sessions_for_window(&owner, &config.borrow(), &model);
             if let Some(window) = owner.upgrade() {
                 window.invoke_refresh_quick_connect();
+                window.invoke_refresh_recent_sessions();
             }
         }),
     );
@@ -792,6 +793,45 @@ fn quick_command_editor_drag_resizes_the_field() {
 }
 
 #[test]
+fn close_to_tray_preference_is_shared_and_persisted() {
+    std::thread::spawn(|| {
+        let (main, _, _) = host();
+        let other = AppWindow::new().unwrap();
+        let registry = Rc::new(WindowRegistry::default());
+        let path = std::env::temp_dir().join(format!("tray-{}.json", uuid::Uuid::new_v4()));
+        let store = Rc::new(RefCell::new(crate::config::fixture_store(path.clone(), vec![])));
+        for window in [&main, &other] {
+            registry.register(window.as_weak());
+            tray::wire_preference(window, store.clone(), registry.clone());
+            assert!(window.get_close_to_tray());
+            assert!(!tray::should_hide(window)); // No tray on the test backend.
+            window.set_tray_available(true);
+            assert!(tray::should_hide(window));
+        }
+
+        main.invoke_set_close_to_tray(false);
+        assert!(!tray::should_hide(&main));
+        assert!(!tray::should_hide(&other));
+        let disk: crate::config::ConfigFile =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(disk.close_to_tray, Some(false));
+
+        let later = AppWindow::new().unwrap();
+        registry.register(later.as_weak());
+        tray::wire_preference(&later, store.clone(), registry.clone());
+        assert!(!later.get_close_to_tray());
+        other.invoke_set_close_to_tray(true);
+        assert!(tray::should_hide(&main));
+        assert!(later.get_close_to_tray());
+        assert!(!tray::should_hide(&later));
+        std::fs::remove_file(&path).unwrap();
+        std::fs::remove_file(path.with_extension("json.lock")).unwrap();
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
 fn recent_quick_connect_opens_new_connection_and_lists_saved_history() {
     std::thread::spawn(|| {
         let (ui, surface, _) = host();
@@ -933,6 +973,64 @@ fn recent_quick_connect_opens_new_connection_and_lists_saved_history() {
         search("");
         assert!(!ui.get_home_search_active());
         assert_eq!(ui.get_recent_sessions().row_count(), 2);
+        assert_eq!(ui.get_recent_sessions().row_data(0).unwrap().id, second.id.as_str());
+
+        // Right-clicking the second row should target it even when the first is selected.
+        let right_click = |y| {
+            let position = slint::LogicalPosition::new(350., ui.get_content_origin_y() + y);
+            let button = PointerEventButton::Right;
+            surface.dispatch_event(WindowEvent::PointerPressed { position, button });
+            surface.dispatch_event(WindowEvent::PointerReleased { position, button });
+            settle(&surface);
+        };
+        let copied = Rc::new(RefCell::new(SharedString::new()));
+        let received = copied.clone();
+        ui.on_copy_text(move |host| *received.borrow_mut() = host);
+        settle(&surface);
+        right_click(338.);
+        assert_eq!(ui.get_recent_session_selected(), 1);
+        click(380., 442.);
+        settle(&surface);
+        assert_eq!(copied.borrow().as_str(), first.host);
+        right_click(338.);
+        click(380., 526.); // Move up, independently of saved group order.
+        settle(&surface);
+        assert_eq!(ui.get_recent_session_selected(), 0);
+        assert_eq!(ui.get_recent_sessions().row_data(0).unwrap().id, first.id.as_str());
+        let disk: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(disk["recent_session_order"][0], first.id);
+        assert_eq!(disk["sessions"][0]["group"], "JP");
+        search("web");
+        ui.invoke_reorder_recent(first.id.as_str().into(), 1);
+        search("");
+        assert_eq!(ui.get_recent_sessions().row_data(0).unwrap().id, first.id.as_str());
+        ui.invoke_record_recent_session(second.id.as_str().into());
+        assert_eq!(ui.get_recent_sessions().row_data(0).unwrap().id, second.id.as_str());
+        settle(&surface);
+        click(350., 338.);
+        key(&surface, Key::F2);
+        settle(&surface);
+        key(&surface, "Renamed");
+        key(&surface, Key::Return);
+        settle(&surface);
+        assert_eq!(store.borrow().get(&first.id).unwrap().name, "Renamed");
+        assert_eq!(ui.get_recent_sessions().row_data(1).unwrap().name, "Renamed");
+        right_click(338.);
+        click(380., 496.); // Move to → default
+        settle(&surface);
+        click(380., 384.);
+        settle(&surface);
+        assert!(store.borrow().get(&first.id).unwrap().group.is_empty());
+        right_click(338.);
+        click(380., 468.); // Duplicate
+        settle(&surface);
+        assert_eq!(store.borrow().sessions().len(), 4);
+        assert_eq!(ui.get_recent_sessions().row_count(), 2);
+        right_click(338.);
+        click(380., 580.); // Delete the original, not the duplicate.
+        settle(&surface);
+        assert!(store.borrow().get(&first.id).is_none());
+        assert_eq!(ui.get_recent_sessions().row_count(), 1);
         assert_eq!(ui.get_recent_sessions().row_data(0).unwrap().id, second.id.as_str());
 
         std::fs::remove_file(path).unwrap();
@@ -1374,13 +1472,18 @@ fn quick_connect_context_actions_use_the_clicked_session() {
         b.host = "second.example".into();
         b.name = "Second".into();
         b.port = 2222;
+        b.last_used = Some("2026-01-02T03:04:05Z".into());
         let store = Rc::new(RefCell::new(crate::config::fixture_store(
             path.clone(),
             vec![a.clone(), b.clone()],
         )));
         let sessions = Rc::new(VecModel::default());
         sync_sessions_to_model(&store.borrow(), &sessions);
-        wire_fixture_sessions(&main, store.clone(), sessions.clone());
+        let registry = wire_fixture_sessions(&main, store.clone(), sessions.clone());
+        quick_connect::wire_recent(&main, store.clone(), registry);
+        // Keep the model held by the already visible home list throughout the edit.
+        let home = main.get_recent_sessions();
+        assert_eq!(home.row_data(0).unwrap().host, "second.example");
         quick_connect::wire(&main, &popup, store.clone(), sessions);
         main.invoke_open_quick_connect();
         let surface = windows.borrow()[1].clone();
@@ -1440,7 +1543,11 @@ fn quick_connect_context_actions_use_the_clicked_session() {
                 key(&main_surface, Key::Escape);
                 assert!(popup.window().is_visible());
                 assert_eq!(store.borrow().get(&b.id).unwrap().name, "Second");
+                assert_eq!(home.row_data(0).unwrap().name, "Second");
             } else {
+                main.set_dialog_host("updated.example".into());
+                main.set_dialog_user("admin".into());
+                main.set_dialog_group("Lab".into());
                 // In the 850px fixture the form reaches its height limit; the
                 // pinned Save button is always in the bottom-right of the card.
                 click(&main_surface, PointerEventButton::Left, 660., 801.);
@@ -1448,6 +1555,27 @@ fn quick_connect_context_actions_use_the_clicked_session() {
                 assert!(!main.get_dialog_open(), "Save should dismiss the form");
                 assert_eq!(store.borrow().get(&b.id).unwrap().name, "Edited");
                 assert_eq!(store.borrow().get(&a.id).unwrap().name, "First");
+                let row = home.row_data(0).unwrap();
+                assert_eq!(row.id, b.id.as_str());
+                assert_eq!(row.name, "Edited");
+                assert_eq!(row.host, "updated.example");
+                assert_eq!(row.user, "admin");
+                assert_eq!(row.group, "Lab");
+                assert_eq!(main.get_recent_session_selected(), 0);
+                // Editing the host can also remove the selected row from an active search.
+                main.set_recent_session_query("updated.example".into());
+                main.invoke_refresh_recent_sessions();
+                assert_eq!(home.row_count(), 1);
+                main.invoke_open_quick_connect();
+                popup.invoke_manage("edit".into(), b.id.as_str().into(), "Lab".into());
+                settle(&main_surface);
+                main.set_dialog_host("second.example".into());
+                click(&main_surface, PointerEventButton::Left, 660., 801.);
+                settle(&main_surface);
+                assert!(!main.get_dialog_open());
+                assert_eq!(main.get_recent_session_query(), "updated.example");
+                assert_eq!(home.row_count(), 0);
+                assert_eq!(main.get_recent_session_selected(), -1);
             }
         }
 

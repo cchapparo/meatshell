@@ -17,6 +17,17 @@ thread_local! {
     static AVAILABLE: Cell<bool> = const { Cell::new(false) };
 }
 
+// Our native tray-icon is invisible to Slint's window count. The tray is
+// installed on the first timer tick, so available() is still false at startup.
+// Real closes unregister the window and explicitly quit after the last one.
+pub(super) fn run_desktop_loop(tray_supported: bool) -> Result<(), slint::PlatformError> {
+    if tray_supported {
+        slint::run_event_loop_until_quit()
+    } else {
+        slint::run_event_loop()
+    }
+}
+
 pub(super) fn available() -> bool {
     AVAILABLE.with(Cell::get)
 }

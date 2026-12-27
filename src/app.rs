@@ -362,7 +362,7 @@ pub fn run(_intent: crate::app::launch::LaunchIntent) -> Result<()> {
 
     // Global loop: window.run() returns when *its* window closes, which is
     // wrong once several windows share the loop.
-    let loop_result = slint::run_event_loop();
+    let loop_result = tray::run_desktop_loop(cfg!(not(target_os = "macos")));
     if let Err(e) = &loop_result {
         tracing::warn!("event loop exited with error ({e:#}); running bounded shutdown anyway");
     }
